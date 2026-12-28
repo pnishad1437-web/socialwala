@@ -1,3 +1,4 @@
+import { VideoAudioEngine } from "@/lib/video/audioEngine";
 import { getTotalDuration, type VideoProject, type VideoScene, type VideoTheme } from "@/lib/video/types";
 
 export const VIDEO_WIDTH = 1080;
@@ -25,6 +26,9 @@ interface ThemePalette {
   chipBg: string;
   chipText: string;
   progressTrack: string;
+  scrim: string;
+  dashedCard?: boolean;
+  watermarkColor: string;
 }
 
 export const VIDEO_THEMES: Record<VideoTheme, ThemePalette> = {
@@ -44,6 +48,8 @@ export const VIDEO_THEMES: Record<VideoTheme, ThemePalette> = {
     chipBg: "#F4EFE8",
     chipText: "#44403C",
     progressTrack: "rgba(20, 20, 19, 0.10)",
+    scrim: "rgba(250, 248, 245, 0.68)",
+    watermarkColor: "rgba(217, 119, 87, 0.06)",
   },
   obsidian: {
     bg: "#0E0F12",
@@ -61,8 +67,99 @@ export const VIDEO_THEMES: Record<VideoTheme, ThemePalette> = {
     chipBg: "rgba(245, 244, 240, 0.08)",
     chipText: "#E4E4E7",
     progressTrack: "rgba(245, 244, 240, 0.14)",
+    scrim: "rgba(14, 15, 18, 0.66)",
+    watermarkColor: "rgba(224, 138, 104, 0.07)",
+  },
+  chalkboard: {
+    bg: "#182A24",
+    grid: "rgba(244, 243, 236, 0.045)",
+    glow: "rgba(244, 201, 93, 0.16)",
+    glowSecondary: "rgba(244, 243, 236, 0.07)",
+    cardBg: "#1E342D",
+    cardBorder: "rgba(244, 243, 236, 0.34)",
+    cardShadow: "rgba(0, 0, 0, 0.40)",
+    ink: "#F4F3EC",
+    muted: "#C4CFC8",
+    accent: "#F4C95D",
+    accentSoft: "rgba(244, 201, 93, 0.16)",
+    highlight: "#F4C95D",
+    chipBg: "rgba(244, 243, 236, 0.10)",
+    chipText: "#F4F3EC",
+    progressTrack: "rgba(244, 243, 236, 0.16)",
+    scrim: "rgba(24, 42, 36, 0.70)",
+    dashedCard: true,
+    watermarkColor: "rgba(244, 201, 93, 0.07)",
+  },
+  blueprint: {
+    bg: "#0E2240",
+    grid: "rgba(56, 189, 248, 0.13)",
+    glow: "rgba(56, 189, 248, 0.19)",
+    glowSecondary: "rgba(240, 246, 255, 0.08)",
+    cardBg: "#122B50",
+    cardBorder: "rgba(56, 189, 248, 0.42)",
+    cardShadow: "rgba(4, 12, 26, 0.50)",
+    ink: "#F0F6FF",
+    muted: "#B6D2EE",
+    accent: "#38BDF8",
+    accentSoft: "rgba(56, 189, 248, 0.18)",
+    highlight: "#38BDF8",
+    chipBg: "rgba(56, 189, 248, 0.14)",
+    chipText: "#F0F6FF",
+    progressTrack: "rgba(240, 246, 255, 0.16)",
+    scrim: "rgba(14, 34, 64, 0.70)",
+    watermarkColor: "rgba(56, 189, 248, 0.08)",
   },
 };
+
+// Cache decoded background images so Ken Burns zoom stays silky smooth at 30fps
+const bgImageCache = new Map<string, HTMLImageElement>();
+
+function getCachedBgImage(dataUrl: string | undefined): HTMLImageElement | null {
+  if (!dataUrl || typeof Image === "undefined") return null;
+  const cached = bgImageCache.get(dataUrl);
+  if (cached) {
+    return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  }
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.src = dataUrl;
+  bgImageCache.set(dataUrl, img);
+  // Keep cache bounded
+  if (bgImageCache.size > 16) {
+    const firstKey = bgImageCache.keys().next().value;
+    if (firstKey) bgImageCache.delete(firstKey);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+export async function preloadProjectImages(project: VideoProject): Promise<void> {
+  if (typeof Image === "undefined") return;
+  const urls = new Set<string>();
+  if (project.globalBgDataUrl) urls.add(project.globalBgDataUrl);
+  for (const s of project.scenes) {
+    if (s.bgImageDataUrl) urls.add(s.bgImageDataUrl);
+  }
+  await Promise.all(
+    Array.from(urls).map(
+      (url) =>
+        new Promise<void>((resolve) => {
+          const existing = bgImageCache.get(url);
+          if (existing && existing.complete) {
+            resolve();
+            return;
+          }
+          const img = existing ?? new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+          if (!existing) {
+            bgImageCache.set(url, img);
+            img.src = url;
+          }
+        })
+    )
+  );
+}
 
 const SANS_FONT = '"Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
 const SERIF_FONT = '"Newsreader", "Georgia", "Times New Roman", serif';
@@ -199,12 +296,15 @@ export function getActiveSceneAtTime(project: VideoProject, timeSeconds: number)
 function drawBackground(
   ctx: CanvasRenderingContext2D,
   palette: ThemePalette,
-  timeSeconds: number
+  theme: VideoTheme,
+  timeSeconds: number,
+  bgImage: HTMLImageElement | null,
+  sceneProgress: number
 ) {
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, VIDEO_WIDTH, VIDEO_HEIGHT);
 
-  // Subtle 48px grid
+  // Subtle 48px grid (with blueprint major lines every 192px)
   ctx.strokeStyle = palette.grid;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -217,6 +317,46 @@ function drawBackground(
     ctx.lineTo(VIDEO_WIDTH, y + 0.5);
   }
   ctx.stroke();
+
+  if (theme === "blueprint") {
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.24)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let x = 0; x <= VIDEO_WIDTH; x += 192) {
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, VIDEO_HEIGHT);
+    }
+    for (let y = 0; y <= VIDEO_HEIGHT; y += 192) {
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(VIDEO_WIDTH, y + 0.5);
+    }
+    ctx.stroke();
+  }
+
+  // Optional custom B-roll background with smooth Ken Burns slow-zoom (1.0 -> 1.08)
+  if (bgImage) {
+    ctx.save();
+    const zoom = 1.0 + Math.max(0, Math.min(1, sceneProgress)) * 0.08;
+    const imgAspect = bgImage.naturalWidth / bgImage.naturalHeight;
+    const canvasAspect = VIDEO_WIDTH / VIDEO_HEIGHT;
+    let drawW = VIDEO_WIDTH;
+    let drawH = VIDEO_HEIGHT;
+    if (imgAspect > canvasAspect) {
+      drawW = VIDEO_HEIGHT * imgAspect;
+    } else {
+      drawH = VIDEO_WIDTH / imgAspect;
+    }
+    const scaledW = drawW * zoom;
+    const scaledH = drawH * zoom;
+    const dx = (VIDEO_WIDTH - scaledW) / 2;
+    const dy = (VIDEO_HEIGHT - scaledH) / 2;
+    ctx.drawImage(bgImage, dx, dy, scaledW, scaledH);
+
+    // Readable scrim overlay so foreground card and captions always pop
+    ctx.fillStyle = palette.scrim;
+    ctx.fillRect(0, 0, VIDEO_WIDTH, VIDEO_HEIGHT);
+    ctx.restore();
+  }
 
   // Drifting glow micro-life (smooth sine orbits)
   const gx1 = VIDEO_WIDTH * 0.5 + Math.sin(timeSeconds * 0.35) * 210;
@@ -386,7 +526,8 @@ export function renderVideoFrame(
   const exitFactor =
     !isLastScene && timeLeft < exitWindow ? 0.85 + 0.15 * (timeLeft / exitWindow) : 1;
 
-  drawBackground(ctx, palette, clampedTime);
+  const bgImage = getCachedBgImage(scene.bgImageDataUrl || project.globalBgDataUrl);
+  drawBackground(ctx, palette, project.theme, clampedTime, bgImage, sceneProgress);
 
   // 1) Top progress bar (y: 228)
   const barY = 228;
@@ -444,11 +585,17 @@ export function renderVideoFrame(
   ctx.fill();
   ctx.restore();
 
-  // Card border
+  // Card border (subtle dashed chalk border for chalkboard theme)
   ctx.strokeStyle = palette.cardBorder;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = palette.dashedCard ? 3.5 : 2.5;
+  if (palette.dashedCard) {
+    ctx.setLineDash([14, 10]);
+  }
   roundedRectPath(ctx, SAFE_X, cardSlideY, SAFE_W, stageH, 36);
   ctx.stroke();
+  if (palette.dashedCard) {
+    ctx.setLineDash([]);
+  }
 
   // Clip inside card for clean mask-up reveal
   ctx.save();
@@ -460,8 +607,8 @@ export function renderVideoFrame(
   ctx.fillRect(SAFE_X, cardSlideY, SAFE_W, 10);
 
   // Subtle decorative scene index watermark in top-right of card
-  ctx.font = `800 180px ${project.theme === "cream" ? SERIF_FONT : SANS_FONT}`;
-  ctx.fillStyle = project.theme === "cream" ? "rgba(217,119,87,0.06)" : "rgba(224,138,104,0.07)";
+  ctx.font = `800 180px ${project.theme === "cream" || project.theme === "chalkboard" ? SERIF_FONT : SANS_FONT}`;
+  ctx.fillStyle = palette.watermarkColor;
   ctx.textAlign = "right";
   ctx.textBaseline = "top";
   ctx.fillText(String(sceneIndex + 1).padStart(2, "0"), SAFE_X + SAFE_W - 36, cardSlideY + 12);
@@ -487,12 +634,13 @@ export function renderVideoFrame(
   // Headline (mask-up reveal)
   const headlineBaseY = cardSlideY + 148;
   const headlineReveal = easeOutQuinticBezier(Math.min(1, sceneIndex === 0 && sceneElapsed < 0.01 ? 0.55 : sceneElapsed / 0.6));
-  const headlineFont = project.theme === "cream"
-    ? `700 66px ${SERIF_FONT}`
-    : `800 60px ${SANS_FONT}`;
+  const headlineFont =
+    project.theme === "cream" || project.theme === "chalkboard"
+      ? `700 66px ${SERIF_FONT}`
+      : `800 60px ${SANS_FONT}`;
   ctx.font = headlineFont;
   const headlineLines = wrapText(ctx, scene.headline, innerW, 3);
-  const headlineLH = project.theme === "cream" ? 78 : 74;
+  const headlineLH = project.theme === "cream" || project.theme === "chalkboard" ? 78 : 74;
 
   ctx.fillStyle = palette.ink;
   ctx.textBaseline = "top";
@@ -574,13 +722,19 @@ export function renderVideoFrame(
   }
 }
 
-export function pickSupportedMimeType(): string | null {
+export function pickSupportedMimeType(hasAudio = false): string | null {
   if (typeof MediaRecorder === "undefined") return null;
-  const candidates = [
-    "video/webm;codecs=vp9",
-    "video/webm;codecs=vp8",
-    "video/webm",
-  ];
+  const candidates = hasAudio
+    ? [
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+      ]
+    : [
+        "video/webm;codecs=vp9",
+        "video/webm;codecs=vp8",
+        "video/webm",
+      ];
   for (const mime of candidates) {
     if (MediaRecorder.isTypeSupported(mime)) return mime;
   }
@@ -590,14 +744,9 @@ export function pickSupportedMimeType(): string | null {
 export async function exportVideoWebM(
   project: VideoProject,
   onProgress?: (pct: number) => void
-): Promise<{ blob: Blob; mimeType: string; filename: string }> {
+): Promise<{ blob: Blob; mimeType: string; filename: string; hasAudio: boolean }> {
   if (typeof document === "undefined" || typeof MediaRecorder === "undefined") {
     throw new Error("Your browser does not support MediaRecorder video export. Try Chrome or Edge.");
-  }
-
-  const mimeType = pickSupportedMimeType();
-  if (!mimeType) {
-    throw new Error("No supported WebM codec found in this browser. Try Chrome, Brave, or Edge.");
   }
 
   const canvas = document.createElement("canvas");
@@ -611,6 +760,9 @@ export async function exportVideoWebM(
   if (typeof canvas.captureStream !== "function") {
     throw new Error("This browser does not support canvas.captureStream().");
   }
+
+  // Preload custom B-roll images before recording starts
+  await preloadProjectImages(project);
 
   const totalDuration = Math.max(1, getTotalDuration(project));
   const fps = 30;
@@ -626,7 +778,37 @@ export async function exportVideoWebM(
     // Non-blocking: Wake Lock is best-effort
   }
 
-  const stream = canvas.captureStream(fps);
+  const wantsAudio = (project.musicEnabled ?? true) || (project.sfxEnabled ?? true);
+  let audioEngine: VideoAudioEngine | null = null;
+  let audioTrack: MediaStreamTrack | null = null;
+
+  if (wantsAudio) {
+    try {
+      audioEngine = new VideoAudioEngine({
+        musicEnabled: project.musicEnabled ?? true,
+        sfxEnabled: project.sfxEnabled ?? true,
+        volume: 0.85,
+      });
+      audioTrack = audioEngine.getAudioTrack();
+    } catch {
+      audioEngine = null;
+      audioTrack = null;
+    }
+  }
+
+  const hasAudio = Boolean(audioTrack);
+  const mimeType = pickSupportedMimeType(hasAudio) || pickSupportedMimeType(false);
+  if (!mimeType) {
+    audioEngine?.dispose();
+    throw new Error("No supported WebM codec found in this browser. Try Chrome, Brave, or Edge.");
+  }
+
+  const canvasStream = canvas.captureStream(fps);
+  const combinedTracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+  if (audioTrack) {
+    combinedTracks.push(audioTrack);
+  }
+  const stream = new MediaStream(combinedTracks);
   const chunks: BlobPart[] = [];
 
   let recorder: MediaRecorder;
@@ -658,6 +840,11 @@ export async function exportVideoWebM(
     renderVideoFrame(ctx, project, 0, { showSafeZones: false });
     recorder.start(250);
 
+    // Schedule real ambient bed + cut whoosh SFX + chip pops right as recording begins
+    if (audioEngine && hasAudio) {
+      audioEngine.scheduleProjectAudio(project);
+    }
+
     const startWall = performance.now();
 
     for (let frame = 0; frame <= totalFrames; frame++) {
@@ -686,8 +873,13 @@ export async function exportVideoWebM(
     const dateStamp = new Date().toISOString().slice(0, 10);
     const filename = `socialwala-${safeTrack}-${project.theme}-${dateStamp}.webm`;
 
-    return { blob, mimeType: actualMime, filename };
+    return { blob, mimeType: actualMime, filename, hasAudio };
   } finally {
+    try {
+      audioEngine?.dispose();
+    } catch {
+      // ignore
+    }
     try {
       if (recorder.state !== "inactive") {
         recorder.stop();
@@ -696,6 +888,7 @@ export async function exportVideoWebM(
       // ignore
     }
     try {
+      canvasStream.getTracks().forEach((t) => t.stop());
       stream.getTracks().forEach((t) => t.stop());
     } catch {
       // ignore

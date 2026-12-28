@@ -1,6 +1,6 @@
 import type { DailyBatch } from "@/lib/types";
 
-export type VideoTheme = "cream" | "obsidian";
+export type VideoTheme = "cream" | "obsidian" | "chalkboard" | "blueprint";
 export type VideoTrack = "opportunity" | "tool" | "repo";
 
 export interface VideoScene {
@@ -13,6 +13,8 @@ export interface VideoScene {
   spokenLine: string;
   ttsText?: string;
   durationSeconds: number;
+  bgImageDataUrl?: string;
+  approved?: boolean;
 }
 
 export interface VideoProject {
@@ -25,6 +27,9 @@ export interface VideoProject {
   igCaption: string;
   brandHandle: string;
   urlBadge: string;
+  musicEnabled?: boolean;
+  sfxEnabled?: boolean;
+  globalBgDataUrl?: string;
 }
 
 function compact(text: string | undefined | null, maxLen: number): string {

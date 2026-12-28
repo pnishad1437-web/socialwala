@@ -7,17 +7,24 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   FileJson,
+  ImagePlus,
   Loader2,
+  Mic,
+  Music,
   Pause,
   Play,
   RotateCcw,
   Shield,
   Sparkles,
+  Trash2,
   Video,
+  Volume2,
 } from "lucide-react";
 import type { DailyBatch } from "@/lib/types";
 import { auditCopy } from "@/lib/humanizer";
+import { speakScenePreview, stopSpeechPreview } from "@/lib/video/audioEngine";
 import {
   buildVideoProjectFromBatch,
   getTotalDuration,
@@ -33,6 +40,7 @@ import {
   downloadVideoBlob,
   exportVideoWebM,
   getActiveSceneAtTime,
+  preloadProjectImages,
   renderVideoFrame,
 } from "@/lib/video/renderer";
 
@@ -50,7 +58,46 @@ const TRACK_OPTIONS: { id: VideoTrack; label: string }[] = [
 const THEME_OPTIONS: { id: VideoTheme; label: string; dot: string }[] = [
   { id: "cream", label: "Cream", dot: "bg-[#FAF8F5] border-[#D97757]" },
   { id: "obsidian", label: "Obsidian", dot: "bg-[#0E0F12] border-[#7CE2B2]" },
+  { id: "chalkboard", label: "Chalkboard", dot: "bg-[#182A24] border-[#F4C95D]" },
+  { id: "blueprint", label: "Blueprint", dot: "bg-[#0E2240] border-[#38BDF8]" },
 ];
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image format."));
+      img.onload = () => {
+        const maxDim = 1080;
+        let w = img.naturalWidth;
+        let h = img.naturalHeight;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas unavailable for image compression."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 function countWords(text: string): number {
   return text.trim() ? text.trim().split(/\s+/).length : 0;
@@ -65,17 +112,29 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [showSafeZones, setShowSafeZones] = useState(false);
+  const [voicePreview, setVoicePreview] = useState(false);
   const [tagsDraft, setTagsDraft] = useState(() => project.youtubeTags.join(", "));
   const [exporting, setExporting] = useState(false);
   const [exportPct, setExportPct] = useState(0);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [mp4Rendering, setMp4Rendering] = useState(false);
+  const [mp4Status, setMp4Status] = useState<{
+    type: "dispatched" | "not_configured" | "error";
+    message: string;
+    actionsUrl?: string;
+  } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastTsRef = useRef<number | null>(null);
   const timeRef = useRef<number>(0);
   const lastBatchIdRef = useRef<string>(batch.id);
+  const lastSpokenSceneRef = useRef<number>(-1);
+
+  const musicEnabled = project.musicEnabled ?? true;
+  const sfxEnabled = project.sfxEnabled ?? true;
 
   useEffect(() => {
     timeRef.current = currentTime;
@@ -163,6 +222,36 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
     [project, currentTime]
   );
 
+  // Live Indian English voiceover preview during playback
+  useEffect(() => {
+    if (!isPlaying || !voicePreview) {
+      if (!isPlaying) {
+        lastSpokenSceneRef.current = -1;
+        stopSpeechPreview();
+      }
+      return;
+    }
+    if (lastSpokenSceneRef.current !== activePlayScene) {
+      lastSpokenSceneRef.current = activePlayScene;
+      const sc = project.scenes[activePlayScene];
+      if (sc?.spokenLine) {
+        speakScenePreview(sc.spokenLine, true);
+      }
+    }
+  }, [isPlaying, voicePreview, activePlayScene, project.scenes]);
+
+  // Stop speech when unmounting
+  useEffect(() => {
+    return () => {
+      stopSpeechPreview();
+    };
+  }, []);
+
+  const acceptedCount = useMemo(
+    () => project.scenes.filter((s) => s.approved).length,
+    [project.scenes]
+  );
+
   const selectedScene = project.scenes[selectedSceneIdx] || project.scenes[0];
 
   const sceneAudit = useMemo(
@@ -196,7 +285,28 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
     setProject((prev) => ({ ...prev, theme: nextTheme }));
   }, []);
 
+  const handleToggleMusic = useCallback(() => {
+    setProject((prev) => ({ ...prev, musicEnabled: !(prev.musicEnabled ?? true) }));
+  }, []);
+
+  const handleToggleSfx = useCallback(() => {
+    setProject((prev) => ({ ...prev, sfxEnabled: !(prev.sfxEnabled ?? true) }));
+  }, []);
+
+  const handleToggleVoicePreview = useCallback(() => {
+    setVoicePreview((prev) => {
+      const next = !prev;
+      if (!next) {
+        stopSpeechPreview();
+      } else {
+        onNotify("Voice preview enabled (en-IN browser voice on play)");
+      }
+      return next;
+    });
+  }, [onNotify]);
+
   const handleResetFromBatch = useCallback(() => {
+    stopSpeechPreview();
     const fresh = buildVideoProjectFromBatch(batch, track);
     setProject(fresh);
     setTagsDraft(fresh.youtubeTags.join(", "));
@@ -204,11 +314,17 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
     setCurrentTime(0);
     setIsPlaying(false);
     setExportError(null);
+    setMp4Status(null);
     onNotify("Reset video from today's batch");
   }, [batch, track, onNotify]);
 
   const updateScene = useCallback(
-    (index: number, patch: Partial<Pick<VideoScene, "headline" | "body" | "spokenLine">>) => {
+    (
+      index: number,
+      patch: Partial<
+        Pick<VideoScene, "headline" | "body" | "spokenLine" | "bgImageDataUrl" | "approved">
+      >
+    ) => {
       setProject((prev) => ({
         ...prev,
         scenes: prev.scenes.map((s, i) => (i === index ? { ...s, ...patch } : s)),
@@ -216,6 +332,67 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
     },
     []
   );
+
+  const handleToggleSceneApproved = useCallback((index: number) => {
+    setProject((prev) => ({
+      ...prev,
+      scenes: prev.scenes.map((s, i) =>
+        i === index ? { ...s, approved: !s.approved } : s
+      ),
+    }));
+  }, []);
+
+  const handleUploadBgImage = useCallback(
+    async (file: File | undefined) => {
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageToDataUrl(file);
+        setProject((prev) => {
+          const next: VideoProject = {
+            ...prev,
+            scenes: prev.scenes.map((s, i) =>
+              i === selectedSceneIdx ? { ...s, bgImageDataUrl: dataUrl } : s
+            ),
+          };
+          void preloadProjectImages(next).then(() => {
+            const canvas = canvasRef.current;
+            const ctx = canvas?.getContext("2d");
+            if (ctx) renderVideoFrame(ctx, next, timeRef.current, { showSafeZones });
+          });
+          return next;
+        });
+        onNotify(`Added B-roll image to Scene ${selectedSceneIdx + 1}`);
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : "Image upload failed");
+      }
+    },
+    [selectedSceneIdx, showSafeZones, onNotify]
+  );
+
+  const handleApplyBgToAll = useCallback(() => {
+    const activeUrl = project.scenes[selectedSceneIdx]?.bgImageDataUrl || project.globalBgDataUrl;
+    if (!activeUrl) return;
+    setProject((prev) => ({
+      ...prev,
+      globalBgDataUrl: activeUrl,
+      scenes: prev.scenes.map((s) => ({ ...s, bgImageDataUrl: activeUrl })),
+    }));
+    onNotify("Applied B-roll image to all 5 scenes");
+  }, [project.scenes, project.globalBgDataUrl, selectedSceneIdx, onNotify]);
+
+  const handleClearSceneBg = useCallback(() => {
+    setProject((prev) => ({
+      ...prev,
+      globalBgDataUrl:
+        prev.globalBgDataUrl === prev.scenes[selectedSceneIdx]?.bgImageDataUrl
+          ? undefined
+          : prev.globalBgDataUrl,
+      scenes: prev.scenes.map((s, i) =>
+        i === selectedSceneIdx ? { ...s, bgImageDataUrl: undefined } : s
+      ),
+    }));
+    onNotify(`Cleared B-roll on Scene ${selectedSceneIdx + 1}`);
+  }, [selectedSceneIdx, onNotify]);
 
   const handleSelectScene = useCallback(
     (index: number) => {
@@ -242,6 +419,7 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
   );
 
   const handleExportWebM = async () => {
+    stopSpeechPreview();
     setIsPlaying(false);
     setExportError(null);
     setExporting(true);
@@ -249,13 +427,75 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
     try {
       const result = await exportVideoWebM(project, (pct) => setExportPct(pct));
       downloadVideoBlob(result.blob, result.filename);
-      onNotify(`Exported ${result.filename}`);
+      onNotify(
+        result.hasAudio
+          ? `Exported ${result.filename} (with audio!)`
+          : `Exported ${result.filename} (video-only fallback)`
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : "WebM export failed.";
       setExportError(msg);
       onNotify(msg);
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleRenderMp4 = async () => {
+    setMp4Rendering(true);
+    setMp4Status(null);
+    try {
+      // Strip inline base64 images before sending to API route
+      const lightweightProject = {
+        ...project,
+        globalBgDataUrl: undefined,
+        scenes: project.scenes.map((s) => ({
+          ...s,
+          bgImageDataUrl: undefined,
+        })),
+      };
+
+      const res = await fetch("/api/video/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          project: lightweightProject,
+          voice: "en-IN-NeerjaExpressiveNeural",
+        }),
+      });
+      const data = await res.json();
+
+      if (data.status === "dispatched") {
+        setMp4Status({
+          type: "dispatched",
+          message: "GitHub Actions render started! Edge-TTS voiceover + ambient bed + cut whoosh SFX will be ready in ~2 min.",
+          actionsUrl: data.actionsUrl,
+        });
+        onNotify("Dispatched MP4 + Voiceover workflow on GitHub Actions");
+      } else if (data.status === "not_configured") {
+        const bundle = buildSceneJsonDownload(project);
+        bundle.download();
+        setMp4Status({
+          type: "not_configured",
+          message:
+            "GITHUB_TOKEN isn't set on Vercel yet, so Scene JSON was downloaded instead. Upload it in GitHub Actions to render MP4 + Edge-TTS.",
+          actionsUrl: data.actionsUrl,
+        });
+        onNotify("Downloaded Scene JSON (set GITHUB_TOKEN for 1-click MP4)");
+      } else {
+        setMp4Status({
+          type: "error",
+          message: data.message || "Could not dispatch MP4 render workflow.",
+          actionsUrl: data.actionsUrl,
+        });
+        onNotify(data.message || "MP4 dispatch failed");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error calling /api/video/render.";
+      setMp4Status({ type: "error", message: msg });
+      onNotify(msg);
+    } finally {
+      setMp4Rendering(false);
     }
   };
 
@@ -297,7 +537,7 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
             ))}
           </div>
 
-          <div className="flex items-center gap-1 rounded-xl border border-[#243047] bg-[#0b0f19] p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#243047] bg-[#0b0f19] p-1">
             {THEME_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
@@ -313,6 +553,49 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
                 {opt.label}
               </button>
             ))}
+          </div>
+
+          {/* Audio Controls */}
+          <div className="flex items-center gap-1 rounded-xl border border-[#243047] bg-[#0b0f19] p-1">
+            <button
+              type="button"
+              onClick={handleToggleMusic}
+              title="Copyright-free ambient synth bed"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                musicEnabled
+                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                  : "text-slate-500 hover:text-slate-300 border border-transparent"
+              }`}
+            >
+              <Music className="h-3 w-3" />
+              Music
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleSfx}
+              title="Cut whoosh + sub-hit + chip pop SFX"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                sfxEnabled
+                  ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
+                  : "text-slate-500 hover:text-slate-300 border border-transparent"
+              }`}
+            >
+              <Volume2 className="h-3 w-3" />
+              Cut SFX
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleVoicePreview}
+              title="Preview spoken lines using browser en-IN voice"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                voicePreview
+                  ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                  : "text-slate-500 hover:text-slate-300 border border-transparent"
+              }`}
+            >
+              <Mic className="h-3 w-3" />
+              Voice Preview
+            </button>
           </div>
         </div>
 
@@ -417,7 +700,7 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
           {/* 5-Pill Scene Editor */}
           <section className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {project.scenes.map((sc, idx) => (
                   <button
                     key={sc.id}
@@ -426,18 +709,37 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
                     className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition ${
                       selectedSceneIdx === idx
                         ? "bg-indigo-600 text-white shadow"
+                        : sc.approved
+                        ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/20"
                         : "bg-[#0b0f19] text-slate-400 border border-[#243047] hover:text-slate-200"
                     }`}
                   >
-                    <span>{idx + 1}</span>
-                    <span className="hidden sm:inline text-[10px] opacity-80">{sc.label}</span>
+                    {sc.approved ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <span>{idx + 1}</span>
+                    )}
+                    <span className="hidden sm:inline text-[10px] opacity-90">{sc.label}</span>
                   </button>
                 ))}
               </div>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleToggleSceneApproved(selectedSceneIdx)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
+                    selectedScene.approved
+                      ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                      : "border-[#2a3856] bg-[#0b0f19] text-slate-300 hover:border-emerald-500/40"
+                  }`}
+                >
+                  <Check className="h-3 w-3" />
+                  {selectedScene.approved ? "Accepted" : "Accept Scene"}
+                  <span className="opacity-60">({acceptedCount}/5)</span>
+                </button>
                 <span className="rounded-md bg-[#0b0f19] border border-[#243047] px-2 py-0.5 text-[10px] font-mono text-slate-300">
-                  {spokenWords} words · {selectedScene.durationSeconds}s
+                  {spokenWords}w · {selectedScene.durationSeconds}s
                 </span>
                 <span
                   title={
@@ -503,6 +805,52 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
                   className="w-full rounded-xl border border-[#243047] bg-[#0b0f19] px-3 py-2 text-xs leading-relaxed text-slate-100 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                 />
               </label>
+
+              {/* Custom B-Roll / Image Upload */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#243047] bg-[#0b0f19] px-3 py-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleUploadBgImage(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#2a3856] bg-[#111827] px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-[#1a2234] transition"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5 text-cyan-300" />
+                    {selectedScene.bgImageDataUrl ? "Replace B-Roll" : "Upload Image / B-Roll"}
+                  </button>
+                  {selectedScene.bgImageDataUrl && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleApplyBgToAll}
+                        className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/20 transition"
+                      >
+                        Apply to all 5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearSceneBg}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2 py-1 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20 transition"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Clear
+                      </button>
+                    </>
+                  )}
+                </div>
+                <span className="text-[10px] text-slate-500">
+                  {selectedScene.bgImageDataUrl ? "Ken Burns slow-zoom active" : "Optional background"}
+                </span>
+              </div>
             </div>
           </section>
 
@@ -612,12 +960,12 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
             </div>
           </section>
 
-          {/* Dual Export Bar */}
+          {/* Export Bar */}
           <section className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-4 space-y-3">
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
-                disabled={exporting}
+                disabled={exporting || mp4Rendering}
                 onClick={handleExportWebM}
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500 disabled:opacity-60 transition"
               >
@@ -626,17 +974,31 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
                 ) : (
                   <Download className="h-4 w-4" />
                 )}
-                {exporting ? `Rendering WebM… ${exportPct}%` : "Export Video (WebM)"}
+                {exporting ? `Rendering WebM… ${exportPct}%` : "Export Video (WebM + Audio)"}
+              </button>
+
+              <button
+                type="button"
+                disabled={exporting || mp4Rendering}
+                onClick={handleRenderMp4}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-60 transition"
+              >
+                {mp4Rendering ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
+                {mp4Rendering ? "Dispatching…" : "Render MP4 + Voiceover"}
               </button>
 
               <button
                 type="button"
                 disabled={exporting}
                 onClick={handleExportJson}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#2a3856] bg-[#0b0f19] px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-[#1a2234] disabled:opacity-50 transition"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#2a3856] bg-[#0b0f19] px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-[#1a2234] disabled:opacity-50 transition"
               >
                 <FileJson className="h-4 w-4 text-cyan-300" />
-                Export Scene JSON
+                JSON
               </button>
             </div>
 
@@ -655,12 +1017,38 @@ export default function VideoStudio({ batch, onNotify }: VideoStudioProps) {
               </div>
             )}
 
+            {mp4Status && (
+              <div
+                className={`rounded-xl border px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                  mp4Status.type === "dispatched"
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                    : mp4Status.type === "not_configured"
+                    ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+                }`}
+              >
+                <span>{mp4Status.message}</span>
+                {mp4Status.actionsUrl && (
+                  <a
+                    href={mp4Status.actionsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold underline shrink-0"
+                  >
+                    Open Actions
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            )}
+
             <p className="text-[11px] text-slate-400">
-              Need an H.264 MP4 with free Edge-TTS voiceover? Upload the Scene JSON to{" "}
+              WebM exports instantly in-browser with Web Audio music &amp; cut SFX.{" "}
+              <strong className="text-slate-200">Render MP4 + Voiceover</strong> triggers{" "}
               <code className="rounded bg-[#0b0f19] px-1.5 py-0.5 text-[10px] text-cyan-300">
-                .github/workflows/render-video.yml
+                render-video.yml
               </code>{" "}
-              (zero paid APIs, Ubuntu free runner).
+              on GitHub Actions (free Edge-TTS + ambient pad + cut whoosh SFX).
             </p>
           </section>
         </div>

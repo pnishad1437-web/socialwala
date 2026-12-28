@@ -46,6 +46,26 @@ THEMES = {
         "accent": (224, 138, 104),
         "chip_bg": (38, 42, 52),
     },
+    "chalkboard": {
+        "bg": (24, 42, 36),
+        "grid": (34, 58, 50),
+        "card": (30, 52, 45),
+        "border": (110, 128, 118),
+        "ink": (244, 243, 236),
+        "muted": (196, 207, 200),
+        "accent": (244, 201, 93),
+        "chip_bg": (42, 68, 59),
+    },
+    "blueprint": {
+        "bg": (14, 34, 64),
+        "grid": (28, 66, 112),
+        "card": (18, 43, 80),
+        "border": (56, 189, 248),
+        "ink": (240, 246, 255),
+        "muted": (182, 210, 238),
+        "accent": (56, 189, 248),
+        "chip_bg": (24, 58, 102),
+    },
 }
 
 
@@ -259,6 +279,9 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
     if not scenes:
         raise ValueError("Scene JSON contains no scenes.")
 
+    music_enabled = bool(project.get("musicEnabled", True))
+    sfx_enabled = bool(project.get("sfxEnabled", True))
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     vtt_out = output_path.parent / "captions.vtt"
 
@@ -267,6 +290,7 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
         segment_paths: list[Path] = []
         vtt_blocks: list[str] = ["WEBVTT", ""]
         cumulative_offset = 0.0
+        cut_timestamps: list[float] = []
 
         for idx, scene in enumerate(scenes):
             png_path = tmp_dir / f"scene_{idx}.png"
@@ -329,6 +353,8 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
                 vtt_blocks.append(cue)
                 vtt_blocks.append("")
             cumulative_offset += ffprobe_duration(seg_mp4)
+            if idx < len(scenes) - 1:
+                cut_timestamps.append(cumulative_offset)
 
         concat_file = tmp_dir / "concat.txt"
         concat_file.write_text(
@@ -336,6 +362,7 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
             encoding="utf-8",
         )
 
+        raw_concat_mp4 = tmp_dir / "raw_concat.mp4"
         subprocess.run(
             [
                 "ffmpeg",
@@ -348,14 +375,123 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
                 str(concat_file),
                 "-c",
                 "copy",
-                "-movflags",
-                "+faststart",
-                str(output_path),
+                str(raw_concat_mp4),
             ],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+
+        total_dur = max(1.0, cumulative_offset)
+
+        # Mix Edge-TTS voiceover with FFmpeg-synthesized copyright-free ambient pad & cut whoosh SFX
+        if music_enabled or (sfx_enabled and cut_timestamps):
+            ffmpeg_cmd = ["ffmpeg", "-y", "-i", str(raw_concat_mp4)]
+            filter_parts: list[str] = ["[0:a]volume=1.0[vo]"]
+            mix_labels: list[str] = ["[vo]"]
+            input_idx = 1
+
+            if music_enabled:
+                # Warm low-volume ambient pad (A3/C4/E4 gentle sine blend, lowpass filtered + fade in/out)
+                fade_out_start = max(0.5, total_dur - 1.5)
+                ffmpeg_cmd += [
+                    "-f",
+                    "lavfi",
+                    "-t",
+                    f"{total_dur:.2f}",
+                    "-i",
+                    (
+                        "aevalsrc=0.05*sin(2*PI*174.61*t)"
+                        "+0.04*sin(2*PI*220.0*t)"
+                        "+0.03*sin(2*PI*261.63*t)"
+                        "+0.025*sin(2*PI*329.63*t)*(0.85+0.15*sin(2*PI*0.25*t))"
+                        ":s=44100:d="
+                        f"{total_dur:.2f}"
+                    ),
+                ]
+                filter_parts.append(
+                    f"[{input_idx}:a]lowpass=f=680,"
+                    f"afade=t=in:st=0:d=1.0,"
+                    f"afade=t=out:st={fade_out_start:.2f}:d=1.4,"
+                    f"aformat=sample_rates=44100:channel_layouts=stereo,"
+                    f"volume=0.35[amb]"
+                )
+                mix_labels.append("[amb]")
+                input_idx += 1
+
+            if sfx_enabled and cut_timestamps:
+                # Synthesize one crisp bandpass whoosh WAV and schedule it at every scene transition
+                whoosh_wav = tmp_dir / "whoosh.wav"
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "anoisesrc=d=0.32:c=pink:r=44100:a=0.35",
+                        "-af",
+                        "bandpass=f=900:width_type=h:w=1100,afade=t=in:st=0:d=0.05,afade=t=out:st=0.08:d=0.24,aformat=sample_rates=44100:channel_layouts=stereo",
+                        str(whoosh_wav),
+                    ],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                for cut_i, ts in enumerate(cut_timestamps):
+                    delay_ms = max(0, int(round((ts - 0.08) * 1000)))
+                    ffmpeg_cmd += ["-i", str(whoosh_wav)]
+                    lbl = f"[sfx{cut_i}]"
+                    filter_parts.append(
+                        f"[{input_idx}:a]adelay={delay_ms}|{delay_ms},volume=0.55{lbl}"
+                    )
+                    mix_labels.append(lbl)
+                    input_idx += 1
+
+            amix_inputs = "".join(mix_labels)
+            filter_parts.append(
+                f"{amix_inputs}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
+            )
+            ffmpeg_cmd += [
+                "-filter_complex",
+                ";".join(filter_parts),
+                "-map",
+                "0:v",
+                "-map",
+                "[aout]",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+                "-movflags",
+                "+faststart",
+                str(output_path),
+            ]
+            subprocess.run(
+                ffmpeg_cmd,
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    str(raw_concat_mp4),
+                    "-c",
+                    "copy",
+                    "-movflags",
+                    "+faststart",
+                    str(output_path),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
 
         vtt_out.write_text("\n".join(vtt_blocks), encoding="utf-8")
 
