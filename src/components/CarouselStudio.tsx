@@ -5,16 +5,34 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileText,
   FolderArchive,
   ImagePlus,
   Loader2,
   Save,
+  Shuffle,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import type { Brand, CarouselSlide, DailyBatch } from "@/lib/types";
 import { auditCopy } from "@/lib/humanizer";
+import {
+  CAROUSEL_PALETTES,
+  getDailyCarouselMix,
+  LAYOUT_OPTIONS,
+  MOTIF_OPTIONS,
+  PATTERN_OPTIONS,
+  PRESET_SHORTCUTS,
+  shuffleCarouselMix,
+  type CarouselLayoutId,
+  type CarouselMotifId,
+  type CarouselPatternId,
+  type CarouselStyleMix,
+} from "@/lib/carousel/presets";
 import {
   downloadSingleSlidePng,
   exportSlidesAsPdf,
@@ -82,6 +100,7 @@ function SlideCanvasPreview({
   totalSlides,
   platform,
   template,
+  styleMix,
   selected,
   onSelect,
 }: {
@@ -91,6 +110,7 @@ function SlideCanvasPreview({
   totalSlides: number;
   platform: PlatformPreset;
   template: TemplateConfig;
+  styleMix: CarouselStyleMix;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -107,6 +127,7 @@ function SlideCanvasPreview({
       slideIndex,
       totalSlides,
       platform,
+      styleMix,
       customBgDataUrl: template.bgDataUrl,
       scrimOpacity: template.scrimOpacity,
       hideFooter: template.hideFooter,
@@ -127,7 +148,7 @@ function SlideCanvasPreview({
     return () => {
       cancelled = true;
     };
-  }, [slide, brand, slideIndex, totalSlides, platform, template]);
+  }, [slide, brand, slideIndex, totalSlides, platform, template, styleMix]);
 
   const combinedText = [slide.tag, slide.headline, slide.subhead, slide.body, slide.metaChip]
     .filter(Boolean)
@@ -194,6 +215,21 @@ export default function CarouselStudio({
     webhurry: DEFAULT_TEMPLATE,
   });
 
+  // Daily Mix & Match Canva-Style Engine state (one fresh deterministic look per brand/day)
+  const [styleMixes, setStyleMixes] = useState<Record<Brand, CarouselStyleMix>>(() => ({
+    devengers: getDailyCarouselMix("devengers", batch.date),
+    webhurry: getDailyCarouselMix("webhurry", batch.date),
+  }));
+  const [showFineTune, setShowFineTune] = useState(false);
+
+  // Refresh daily mixes when batch date changes
+  useEffect(() => {
+    setStyleMixes({
+      devengers: getDailyCarouselMix("devengers", batch.date),
+      webhurry: getDailyCarouselMix("webhurry", batch.date),
+    });
+  }, [batch.date]);
+
   // Sync brand if parent changes initialBrand via "Open in Studio"
   useEffect(() => {
     setBrand(initialBrand);
@@ -229,6 +265,31 @@ export default function CarouselStudio({
   const safeSelectedIndex = Math.min(selectedIndex, Math.max(0, displayedSlides.length - 1));
   const activeSlide = displayedSlides[safeSelectedIndex] || null;
   const activeTemplate = templates[brand];
+  const activeMix = styleMixes[brand];
+  const activePalette = CAROUSEL_PALETTES[activeMix.palette];
+  const dailyMixForBrand = useMemo(
+    () => getDailyCarouselMix(brand, batch.date),
+    [brand, batch.date]
+  );
+  const isDailyMixActive =
+    activeMix.palette === dailyMixForBrand.palette &&
+    activeMix.pattern === dailyMixForBrand.pattern &&
+    activeMix.motif === dailyMixForBrand.motif &&
+    activeMix.layout === dailyMixForBrand.layout;
+
+  const updateMix = useCallback(
+    (next: CarouselStyleMix) => {
+      setStyleMixes((prev) => ({ ...prev, [brand]: next }));
+    },
+    [brand]
+  );
+
+  const handleShuffleMix = useCallback(() => {
+    const next = shuffleCarouselMix(styleMixes[brand]);
+    updateMix(next);
+    const pal = CAROUSEL_PALETTES[next.palette];
+    onNotify(`Shuffled → ${pal.label} · ${next.pattern} · ${next.motif}`);
+  }, [brand, onNotify, styleMixes, updateMix]);
 
   const updateTemplate = useCallback(
     (patch: Partial<TemplateConfig>): boolean => {
@@ -321,6 +382,7 @@ export default function CarouselStudio({
         {
           brand,
           platform: "linkedin",
+          styleMix: activeMix,
           customBgDataUrl: activeTemplate.bgDataUrl,
           scrimOpacity: activeTemplate.scrimOpacity,
           hideFooter: activeTemplate.hideFooter,
@@ -345,6 +407,7 @@ export default function CarouselStudio({
         {
           brand,
           platform: targetPlatform,
+          styleMix: activeMix,
           customBgDataUrl: activeTemplate.bgDataUrl,
           scrimOpacity: activeTemplate.scrimOpacity,
           hideFooter: activeTemplate.hideFooter,
@@ -372,6 +435,7 @@ export default function CarouselStudio({
         {
           brand,
           platform,
+          styleMix: activeMix,
           slideIndex: safeSelectedIndex,
           totalSlides: displayedSlides.length,
           customBgDataUrl: activeTemplate.bgDataUrl,
@@ -491,6 +555,184 @@ export default function CarouselStudio({
         </div>
       </div>
 
+      {/* Daily Mix & Match Canva-Style Engine Bar */}
+      <div className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 via-orange-500 to-lime-400 text-slate-950 shadow">
+              <Sparkles className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white truncate">
+                Daily Mix &amp; Match Style
+                <span className="ml-2 rounded-full border border-[#2a3856] bg-[#0b0f19] px-2 py-0.5 text-[10px] font-medium text-cyan-300">
+                  {activePalette.label}
+                </span>
+              </p>
+              <p className="text-[10px] text-slate-400 truncate">
+                Pattern: <span className="text-slate-200">{activeMix.pattern}</span> · Motif:{" "}
+                <span className="text-slate-200">{activeMix.motif}</span> · Layout:{" "}
+                <span className="text-slate-200">{activeMix.layout}</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleShuffleMix}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow hover:brightness-105 active:scale-[0.98] transition"
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              Shuffle Look
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFineTune((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                showFineTune
+                  ? "border-cyan-400/50 bg-cyan-500/10 text-cyan-300"
+                  : "border-[#243047] bg-[#0b0f19] text-slate-300 hover:text-white"
+              }`}
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              Fine-Tune
+              {showFineTune ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Template Preset Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              updateMix(dailyMixForBrand);
+              onNotify(`Applied today's Daily Mix for ${brand}`);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+              isDailyMixActive
+                ? "border-cyan-400 bg-cyan-500/15 text-cyan-200"
+                : "border-[#243047] bg-[#0b0f19] text-slate-300 hover:border-slate-500"
+            }`}
+          >
+            <Sparkles className="h-3 w-3 text-amber-300" />
+            Daily Mix
+          </button>
+
+          {PRESET_SHORTCUTS.map((preset) => {
+            const isSelected =
+              !isDailyMixActive &&
+              activeMix.palette === preset.mix.palette &&
+              activeMix.pattern === preset.mix.pattern &&
+              activeMix.motif === preset.mix.motif &&
+              activeMix.layout === preset.mix.layout;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  updateMix({ ...preset.mix });
+                  onNotify(`Switched to ${preset.label}`);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  isSelected
+                    ? "border-white/70 bg-slate-800 text-white ring-1 ring-white/30"
+                    : "border-[#243047] bg-[#0b0f19] text-slate-300 hover:border-slate-500 hover:text-white"
+                }`}
+              >
+                <span
+                  className="inline-flex h-3 w-3 items-center justify-center rounded-full border border-white/25"
+                  style={{ backgroundColor: preset.swatchBg }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: preset.swatchAccent }}
+                  />
+                </span>
+                {preset.shortLabel}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Collapsible Fine-Tune Mix Row */}
+        {showFineTune && (
+          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#1f2a40] bg-[#0b0f19] p-3 sm:grid-cols-3">
+            <label className="space-y-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Background Pattern
+              </span>
+              <select
+                value={activeMix.pattern}
+                onChange={(e) =>
+                  updateMix({
+                    ...activeMix,
+                    pattern: e.target.value as CarouselPatternId,
+                  })
+                }
+                className="w-full rounded-lg border border-[#243047] bg-[#111827] px-2.5 py-1.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+              >
+                {PATTERN_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Decorative Motif
+              </span>
+              <select
+                value={activeMix.motif}
+                onChange={(e) =>
+                  updateMix({
+                    ...activeMix,
+                    motif: e.target.value as CarouselMotifId,
+                  })
+                }
+                className="w-full rounded-lg border border-[#243047] bg-[#111827] px-2.5 py-1.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+              >
+                {MOTIF_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Slide Layout
+              </span>
+              <select
+                value={activeMix.layout}
+                onChange={(e) =>
+                  updateMix({
+                    ...activeMix,
+                    layout: e.target.value as CarouselLayoutId,
+                  })
+                }
+                className="w-full rounded-lg border border-[#243047] bg-[#111827] px-2.5 py-1.5 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+              >
+                {LAYOUT_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+      </div>
+
       {/* Horizontal Scroll-Snap Live Canvas Preview */}
       <div className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-4 space-y-2.5">
         <div className="flex items-center justify-between text-xs text-slate-400">
@@ -512,6 +754,7 @@ export default function CarouselStudio({
               totalSlides={displayedSlides.length}
               platform={platform}
               template={activeTemplate}
+              styleMix={activeMix}
               selected={idx === safeSelectedIndex}
               onSelect={() => setSelectedIndex(idx)}
             />
