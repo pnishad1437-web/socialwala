@@ -1,5 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
+import { Redis } from "@upstash/redis";
 import type {
   ChannelPostItem,
   DailyBatch,
@@ -7,31 +8,87 @@ import type {
   ReplyQueueItem,
 } from "@/lib/types";
 
+export type StorageBackend = "upstash_redis" | "local_file";
+
+const REDIS_KEYS = {
+  batches: "socialwala:batches",
+  publishLog: "socialwala:publish_log",
+  replyQueue: "socialwala:reply_queue",
+} as const;
+
 const DATA_DIR = path.join(process.cwd(), ".socialwala-data");
 const BATCHES_FILE = path.join(DATA_DIR, "batches.json");
 const PUBLISH_LOG_FILE = path.join(DATA_DIR, "publish-log.json");
 const REPLY_QUEUE_FILE = path.join(DATA_DIR, "reply-queue.json");
 
+let cachedRedis: Redis | null | undefined;
+
+function hasUpstashEnv(): boolean {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim() || process.env.KV_REST_API_URL?.trim();
+  const token =
+    process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || process.env.KV_REST_API_TOKEN?.trim();
+  return Boolean(url && token);
+}
+
+function getRedis(): Redis | null {
+  if (cachedRedis !== undefined) return cachedRedis;
+  if (!hasUpstashEnv()) {
+    cachedRedis = null;
+    return null;
+  }
+  // Reads UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN (and KV_REST_API_* fallback)
+  cachedRedis = Redis.fromEnv();
+  return cachedRedis;
+}
+
+export function getStorageBackend(): StorageBackend {
+  return hasUpstashEnv() ? "upstash_redis" : "local_file";
+}
+
 async function ensureDir() {
   await fs.mkdir(DATA_DIR, { recursive: true });
 }
 
-export async function readBatches(): Promise<DailyBatch[]> {
+async function readArray<T>(redisKey: string, filePath: string): Promise<T[]> {
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const value = await redis.get<T[]>(redisKey);
+      return Array.isArray(value) ? value : [];
+    } catch {
+      return [];
+    }
+  }
+
   try {
     await ensureDir();
-    const raw = await fs.readFile(BATCHES_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as DailyBatch[];
+    const raw = await fs.readFile(filePath, "utf-8");
+    const parsed = JSON.parse(raw) as T[];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-export async function saveBatch(batch: DailyBatch): Promise<DailyBatch> {
+async function writeArray<T>(redisKey: string, filePath: string, data: T[]): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(redisKey, data);
+    return;
+  }
+
   await ensureDir();
+  await fs.writeFile(filePath, JSON.stringify(data, null, 2), "utf-8");
+}
+
+export async function readBatches(): Promise<DailyBatch[]> {
+  return readArray<DailyBatch>(REDIS_KEYS.batches, BATCHES_FILE);
+}
+
+export async function saveBatch(batch: DailyBatch): Promise<DailyBatch> {
   const batches = await readBatches();
   const next = [batch, ...batches.filter((b) => b.id !== batch.id)].slice(0, 30);
-  await fs.writeFile(BATCHES_FILE, JSON.stringify(next, null, 2), "utf-8");
+  await writeArray(REDIS_KEYS.batches, BATCHES_FILE, next);
   return batch;
 }
 
@@ -40,7 +97,6 @@ export async function updateBatchItem(
   itemId: string,
   patch: Partial<Pick<ChannelPostItem, "status" | "content" | "title" | "carouselSlides">>
 ): Promise<DailyBatch | null> {
-  await ensureDir();
   const batches = await readBatches();
   const batchIdx = batches.findIndex((b) => b.id === batchId);
   if (batchIdx === -1) return null;
@@ -56,44 +112,28 @@ export async function updateBatchItem(
   };
 
   batches[batchIdx] = batch;
-  await fs.writeFile(BATCHES_FILE, JSON.stringify(batches, null, 2), "utf-8");
+  await writeArray(REDIS_KEYS.batches, BATCHES_FILE, batches);
   return batch;
 }
 
 export async function readPublishLog(): Promise<PublishLogEntry[]> {
-  try {
-    await ensureDir();
-    const raw = await fs.readFile(PUBLISH_LOG_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as PublishLogEntry[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return readArray<PublishLogEntry>(REDIS_KEYS.publishLog, PUBLISH_LOG_FILE);
 }
 
 export async function appendPublishLog(entry: PublishLogEntry): Promise<PublishLogEntry> {
-  await ensureDir();
   const existing = await readPublishLog();
   const next = [entry, ...existing].slice(0, 500);
-  await fs.writeFile(PUBLISH_LOG_FILE, JSON.stringify(next, null, 2), "utf-8");
+  await writeArray(REDIS_KEYS.publishLog, PUBLISH_LOG_FILE, next);
   return entry;
 }
 
 export async function readReplyQueue(): Promise<ReplyQueueItem[]> {
-  try {
-    await ensureDir();
-    const raw = await fs.readFile(REPLY_QUEUE_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as ReplyQueueItem[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return readArray<ReplyQueueItem>(REDIS_KEYS.replyQueue, REPLY_QUEUE_FILE);
 }
 
 export async function saveReplyQueue(items: ReplyQueueItem[]): Promise<ReplyQueueItem[]> {
-  await ensureDir();
   const trimmed = items.slice(0, 300);
-  await fs.writeFile(REPLY_QUEUE_FILE, JSON.stringify(trimmed, null, 2), "utf-8");
+  await writeArray(REDIS_KEYS.replyQueue, REPLY_QUEUE_FILE, trimmed);
   return trimmed;
 }
 

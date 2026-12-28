@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getConnectionsStatus } from "@/lib/publishers";
-import { readPublishLog } from "@/lib/store";
+import { getStorageBackend, readPublishLog } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +9,7 @@ export async function GET() {
   const connections = getConnectionsStatus(publishLog);
 
   return NextResponse.json({
+    storage: getStorageBackend(),
     connections,
     publishLog: publishLog.slice(0, 50),
   });

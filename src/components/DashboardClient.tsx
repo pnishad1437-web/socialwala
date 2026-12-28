@@ -82,6 +82,7 @@ export default function DashboardClient() {
   const [toast, setToast] = useState<string | null>(null);
   const [connections, setConnections] = useState<ChannelConnectionStatus[]>([]);
   const [publishLog, setPublishLog] = useState<PublishLogEntry[]>([]);
+  const [storageBackend, setStorageBackend] = useState<"upstash_redis" | "local_file" | null>(null);
   const [publishingItemId, setPublishingItemId] = useState<string | null>(null);
   const [publishFeedback, setPublishFeedback] = useState<
     Record<string, { status: string; message: string; missingEnv?: string[]; externalUrl?: string }>
@@ -129,9 +130,11 @@ export default function DashboardClient() {
       const res = await fetch("/api/connections");
       if (!res.ok) return;
       const data = (await res.json()) as {
+        storage?: "upstash_redis" | "local_file";
         connections: ChannelConnectionStatus[];
         publishLog: PublishLogEntry[];
       };
+      if (data.storage) setStorageBackend(data.storage);
       setConnections(data.connections || []);
       setPublishLog(data.publishLog || []);
     } catch {
@@ -990,6 +993,18 @@ export default function DashboardClient() {
                   ) : (
                     <span className="text-amber-300">
                       Not set — add GEMINI_API_KEY in .env.local (running live data template engine)
+                    </span>
+                  )}
+                </p>
+                <p>
+                  <strong className="text-slate-200">Storage Backend:</strong>{" "}
+                  {storageBackend === "upstash_redis" ? (
+                    <span className="text-emerald-300">
+                      Upstash Redis (Persistent across cold starts)
+                    </span>
+                  ) : (
+                    <span className="text-amber-300">
+                      Local JSON file (add UPSTASH_REDIS_REST_URL &amp; TOKEN on Vercel)
                     </span>
                   )}
                 </p>
