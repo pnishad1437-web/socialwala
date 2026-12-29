@@ -308,11 +308,10 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
     voice_id = re.sub(r"[^a-zA-Z0-9_-]", "", raw_voice_id)
 
     if api_key:
-        candidates: list[str] = []
-        if voice_id and _VOICE_ID_RE.match(voice_id):
+        # Default directly to Adam (premade free API voice — avoids 402 library-voice retries)
+        candidates: list[str] = [DEFAULT_FREE_ELEVENLABS_VOICE]
+        if voice_id and _VOICE_ID_RE.match(voice_id) and voice_id != DEFAULT_FREE_ELEVENLABS_VOICE:
             candidates.append(voice_id)
-        if DEFAULT_FREE_ELEVENLABS_VOICE not in candidates:
-            candidates.append(DEFAULT_FREE_ELEVENLABS_VOICE)
 
         for vid in candidates:
             url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}"
