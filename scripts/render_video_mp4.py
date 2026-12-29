@@ -17,9 +17,12 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import subprocess
 import tempfile
 import textwrap
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -286,6 +289,49 @@ def generate_sfx_wavs(tmp_dir: Path) -> dict[str, Path]:
     return sfx
 
 
+_VOICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
+
+
+def synthesize_elevenlabs_mp3(text: str, out_path: Path) -> bool:
+    """Optional cloned-voice TTS via ElevenLabs API (uses env secrets only)."""
+    api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "").strip()
+    if not api_key or not voice_id or not _VOICE_ID_RE.match(voice_id):
+        return False
+
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+    payload = json.dumps({
+        "text": text,
+        "model_id": "eleven_turbo_v2_5",
+        "voice_settings": {
+            "stability": 0.45,
+            "similarity_boost": 0.80,
+            "style": 0.25,
+            "use_speaker_boost": True,
+        },
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        method="POST",
+        headers={
+            "xi-api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "audio/mpeg",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            audio = resp.read()
+            if len(audio) > 512:
+                out_path.write_bytes(audio)
+                return True
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        print(f"ElevenLabs skipped (falling back to SFX-only): {type(exc).__name__}")
+    return False
+
+
 async def render_project(input_path: Path, output_path: Path, _voice: str) -> None:
     project = json.loads(input_path.read_text(encoding="utf-8"))
     music_enabled = bool(project.get("musicEnabled", True))
@@ -318,8 +364,19 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
         tmp_dir = Path(tmp)
         segment_paths: list[Path] = []
         sfx_events: list[tuple[float, str]] = []
+        voice_events: list[tuple[float, Path]] = []
         cumulative = 0.0
         fps = 12  # Crisp snappy typewriter cadence, super fast encode
+
+        # Optional cloned voiceover via ElevenLabs (gracefully skipped if secrets aren't set)
+        use_elevenlabs = bool(
+            os.environ.get("ELEVENLABS_API_KEY", "").strip()
+            and os.environ.get("ELEVENLABS_VOICE_ID", "").strip()
+        )
+        if use_elevenlabs:
+            hook_vo = tmp_dir / "vo_hook.mp3"
+            if synthesize_elevenlabs_mp3("Most students miss number one. Three live tech drops today.", hook_vo):
+                voice_events.append((0.1, hook_vo))
 
         # 1. Hook (2.4s)
         hook_dir = tmp_dir / "seg_hook"
@@ -380,6 +437,14 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
                 sfx_events.append((cumulative + 0.12 + k * 0.14, "key"))
             sfx_events.append((cumulative + 1.55, "pop"))
             sfx_events.append((cumulative + 3.1, "ding"))
+            if use_elevenlabs:
+                opp_vo = tmp_dir / f"vo_opp_{rank}.mp3"
+                spoken = (
+                    f"Number {rank}. {opp.get('category', 'Opportunity')}: "
+                    f"{opp.get('title', '')} at {opp.get('organizer', '')}."
+                )
+                if synthesize_elevenlabs_mp3(spoken, opp_vo):
+                    voice_events.append((cumulative + 0.08, opp_vo))
             cumulative += 4.4
 
         # 3. Closing CTA (2.2s)
@@ -394,6 +459,10 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
         sfx_events.append((cumulative, "whoosh"))
         sfx_events.append((cumulative + 0.1, "hit"))
         sfx_events.append((cumulative + 0.25, "ding"))
+        if use_elevenlabs:
+            cta_vo = tmp_dir / "vo_cta.mp3"
+            if synthesize_elevenlabs_mp3("All three apply links are in the caption. Save this before deadlines.", cta_vo):
+                voice_events.append((cumulative + 0.08, cta_vo))
         cumulative += 2.2
 
         # Concat all video segments
@@ -407,7 +476,7 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
 
         total_dur = max(1.0, cumulative)
 
-        if not music_enabled and not sfx_enabled:
+        if not music_enabled and not sfx_enabled and not voice_events:
             subprocess.run(
                 ["ffmpeg", "-y", "-i", str(raw_concat), "-c", "copy", "-movflags", "+faststart", str(output_path)],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -447,6 +516,18 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
                 )
                 mix_labels.append(f"[{lbl}]")
                 next_idx += 1
+
+        # Optional cloned ElevenLabs voiceover layered cleanly above music/SFX
+        for v_idx, (ts, vo_path) in enumerate(voice_events):
+            delay_ms = max(0, int(round(ts * 1000)))
+            inputs += ["-i", str(vo_path)]
+            lbl = f"vo{v_idx}"
+            filter_parts.append(
+                f"[{next_idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,"
+                f"volume=1.35,adelay={delay_ms}|{delay_ms}[{lbl}]"
+            )
+            mix_labels.append(f"[{lbl}]")
+            next_idx += 1
 
         audio_map = (
             mix_labels[0]

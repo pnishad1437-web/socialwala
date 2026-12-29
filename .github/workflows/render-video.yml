@@ -77,6 +77,8 @@ jobs:
       - name: Render 1080x1920 H.264/AAC MP4
         env:
           VOICE: ${{ inputs.voice }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
         run: |
           python3 scripts/render_video_mp4.py \
             --input out/scenes.json \
