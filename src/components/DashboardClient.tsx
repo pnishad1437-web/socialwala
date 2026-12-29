@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import CarouselStudio from "@/components/CarouselStudio";
+import DailyQuestBoard from "@/components/DailyQuestBoard";
 import ReplyQueue from "@/components/ReplyQueue";
 import SimpleVideoPage from "@/components/SimpleVideoPage";
 import { auditCopy } from "@/lib/humanizer";
@@ -41,6 +42,7 @@ import type {
   Brand,
   CarouselSlide,
   ChannelConnectionStatus,
+  ChannelId,
   ChannelPostItem,
   DailyBatch,
   LiveSourcesSnapshot,
@@ -101,6 +103,8 @@ export default function DashboardClient() {
     { id: string; date: string; channel: string; decision: string; reason: string }[]
   >([]);
   const [bossSaving, setBossSaving] = useState(false);
+  const [showFullDetails, setShowFullDetails] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [publishingItemId, setPublishingItemId] = useState<string | null>(null);
   const [publishFeedback, setPublishFeedback] = useState<
     Record<string, { status: string; message: string; missingEnv?: string[]; externalUrl?: string }>
@@ -210,7 +214,70 @@ export default function DashboardClient() {
     fetchSources();
     fetchConnections();
     fetchBoss();
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotificationsEnabled(Notification.permission === "granted");
+    }
   }, [fetchBatches, fetchSources, fetchConnections, fetchBoss]);
+
+  useEffect(() => {
+    if (!activeBatch || !notificationsEnabled) return;
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+
+    const REMINDER_SLOTS: { time: string; channel: ChannelId; title: string }[] = [
+      {
+        time: "08:30",
+        channel: "linkedin_devengers",
+        title: "LinkedIn · Devengers",
+      },
+      {
+        time: "09:00",
+        channel: "linkedin_webhurry",
+        title: "LinkedIn · Webhurry",
+      },
+      {
+        time: "09:00",
+        channel: "whatsapp_devengers",
+        title: "WhatsApp Channel",
+      },
+      {
+        time: "20:30",
+        channel: "x_personal",
+        title: "Personal X",
+      },
+    ];
+
+    const checkIstReminders = () => {
+      if (Notification.permission !== "granted") return;
+      const nowIst = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date());
+
+      for (const slot of REMINDER_SLOTS) {
+        if (nowIst !== slot.time) continue;
+        const item = activeBatch.items.find((i) => i.channel === slot.channel);
+        if (!item || item.status === "approved" || item.status === "published") {
+          continue;
+        }
+        const storageKey = `socialwala_notified_${activeBatch.date}_${slot.channel}`;
+        try {
+          if (localStorage.getItem(storageKey)) continue;
+          localStorage.setItem(storageKey, "1");
+        } catch {
+          // ignore storage errors
+        }
+        new Notification(`Socialwala · ${slot.title} (${slot.time} IST)`, {
+          body: "Your 1-tap post is ready on the Daily Quest Board.",
+        });
+      }
+    };
+
+    checkIstReminders();
+    const timer = window.setInterval(checkIstReminders, 60_000);
+    return () => window.clearInterval(timer);
+  }, [activeBatch, notificationsEnabled]);
 
   const handleGenerate = async (nextOffset = 0) => {
     setGenerating(true);
@@ -380,7 +447,62 @@ export default function DashboardClient() {
       return;
     }
     const perm = await Notification.requestPermission();
-    showToast(perm === "granted" ? "Approve notifications enabled!" : "Permission denied");
+    const granted = perm === "granted";
+    setNotificationsEnabled(granted);
+    showToast(granted ? "Approve notifications enabled!" : "Permission denied");
+  };
+
+  const handleQuestCopyAndOpen = (
+    channel: ChannelId,
+    content: string,
+    links: ChannelPostItem["links"]
+  ) => {
+    if (channel === "linkedin_devengers") {
+      void handleCopyAndOpen(
+        channel,
+        content,
+        getLinkedInCompanyUrl("devengers"),
+        "Devengers text copied! In LinkedIn app, switch to Devengers → tap Post → Paste & attach today's PDF carousel.",
+        5000
+      );
+    } else if (channel === "linkedin_webhurry") {
+      void handleCopyAndOpen(
+        channel,
+        content,
+        getLinkedInCompanyUrl("webhurry"),
+        "Webhurry text copied! In LinkedIn app, switch to Webhurry → tap Post → Paste & attach today's PDF carousel.",
+        5000
+      );
+    } else if (channel === "whatsapp_devengers") {
+      void handleCopyAndOpen(
+        channel,
+        content,
+        buildWhatsAppShareUrl(content),
+        "WhatsApp drop copied (text only). Opening WhatsApp share.",
+        3200
+      );
+    } else if (channel === "x_personal") {
+      void handleCopyAndOpen(
+        channel,
+        content,
+        buildXIntentUrl(content, links),
+        "X post copied (text + links only — no carousel). Opening X composer (trimmed to 280 chars if needed).",
+        4000
+      );
+    }
+  };
+
+  const getDayNumber = (dateStr: string): number => {
+    const startUtc = Date.UTC(2026, 11, 29); // 2026-12-29 = Day 1
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+    if (!match) return 1;
+    const currentUtc = Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3])
+    );
+    const diffDays = Math.floor((currentUtc - startUtc) / 86_400_000);
+    return Math.max(1, diffDays + 1);
   };
 
   const handleLock = async () => {
@@ -582,6 +704,19 @@ export default function DashboardClient() {
             </div>
           ) : (
             <div className="space-y-4">
+              <DailyQuestBoard
+                batch={activeBatch}
+                dayNumber={getDayNumber(activeBatch.date)}
+                onMarkDone={(itemId) => void handleUpdateItem(itemId, { status: "approved" })}
+                onCopyAndOpen={handleQuestCopyAndOpen}
+                onEnableNotifications={() => void enableNotifications()}
+                notificationsEnabled={notificationsEnabled}
+                showFullDetails={showFullDetails}
+                onToggleFullDetails={() => setShowFullDetails((prev) => !prev)}
+              />
+
+              {showFullDetails && (
+                <>
               {/* Today's Viral IST Schedule Card */}
               <section className="rounded-[24px] border border-black/5 bg-[#141517] text-white p-4 sm:p-5 shadow-sm space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1036,6 +1171,8 @@ export default function DashboardClient() {
                   );
                 })}
               </div>
+                </>
+              )}
             </div>
           )
         ) : tab === "replies" ? (
