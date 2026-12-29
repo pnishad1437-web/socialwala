@@ -1,0 +1,41 @@
+name: Token Expiry Reminder (60-Day Meta IG)
+
+on:
+  schedule:
+    # 03:30 UTC = 9:00 AM IST daily check
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  check-token-expiry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check 60-day Meta Instagram token expiry
+        env:
+          # Update this GitHub Actions variable (Settings -> Secrets and variables -> Actions -> Variables)
+          # whenever you renew your 60-day token. Format: YYYY-MM-DD
+          META_IG_TOKEN_EXPIRES_AT: ${{ vars.META_IG_TOKEN_EXPIRES_AT }}
+        run: |
+          EXPIRY="${META_IG_TOKEN_EXPIRES_AT:-2027-02-27}"
+          EXPIRY_DATE="$EXPIRY" node -e '
+            const expiryStr = process.env.EXPIRY_DATE;
+            const expiryMs = Date.parse(`${expiryStr}T00:00:00Z`);
+            if (!Number.isFinite(expiryMs)) {
+              console.error(`Invalid META_IG_TOKEN_EXPIRES_AT date: ${expiryStr} (expected YYYY-MM-DD)`);
+              process.exit(1);
+            }
+            const nowMs = Date.now();
+            const daysLeft = Math.ceil((expiryMs - nowMs) / 86400000);
+            console.log(`META_IG_ACCESS_TOKEN expires on ${expiryStr} (${daysLeft} day(s) remaining).`);
+            if (daysLeft <= 7) {
+              console.error(`ACTION REQUIRED: Your 60-day Meta Instagram token expires in ${daysLeft} day(s) (${expiryStr})!`);
+              console.error("Renew steps:");
+              console.error("1. Open https://developers.facebook.com/tools/explorer/ -> select socialwala");
+              console.error("2. Permissions: instagram_basic, instagram_content_publish, pages_show_list, pages_read_engagement -> Generate Access Token");
+              console.error("3. Open https://developers.facebook.com/tools/debug/accesstoken/ -> Debug -> Extend Access Token");
+              console.error("4. Update META_IG_ACCESS_TOKEN in Vercel -> socialwala -> Settings -> Environment Variables -> Redeploy");
+              console.error("5. Update GitHub repo variable META_IG_TOKEN_EXPIRES_AT to the new YYYY-MM-DD date");
+              process.exit(1);
+            }
+          '
