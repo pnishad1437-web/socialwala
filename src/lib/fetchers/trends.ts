@@ -8,6 +8,9 @@ interface HNItem {
   score?: number;
 }
 
+const TECH_TOPIC_RE =
+  /\b(ai|llm|gpt|claude|gemini|openai|anthropic|python|javascript|typescript|react|next\.?js|rust|go|linux|git|github|open[- ]source|api|cloud|docker|kubernetes|database|sql|postgres|redis|security|browser|chrome|android|ios|app|dev|developer|coding|code|programming|software|startup|job|hiring|intern|tool|cli|pdf|web|css|html|wasm|model|agent|mcp)\b/i;
+
 export async function fetchTrends(): Promise<{ trends: TrendTopic[]; errors: string[] }> {
   const errors: string[] = [];
   const trends: TrendTopic[] = [];
@@ -19,7 +22,7 @@ export async function fetchTrends(): Promise<{ trends: TrendTopic[]; errors: str
     });
     if (!idsRes.ok) throw new Error(`HN HTTP ${idsRes.status}`);
     const ids = (await idsRes.json()) as number[];
-    const topIds = ids.slice(0, 10);
+    const topIds = ids.slice(0, 25);
 
     const items = await Promise.allSettled(
       topIds.map(async (id) => {
@@ -32,7 +35,7 @@ export async function fetchTrends(): Promise<{ trends: TrendTopic[]; errors: str
     );
 
     for (const r of items) {
-      if (r.status === "fulfilled" && r.value?.title) {
+      if (r.status === "fulfilled" && r.value?.title && TECH_TOPIC_RE.test(r.value.title)) {
         const safeUrl =
           sanitizeExternalUrl(r.value.url) ||
           `https://news.ycombinator.com/item?id=${r.value.id}`;
@@ -43,6 +46,7 @@ export async function fetchTrends(): Promise<{ trends: TrendTopic[]; errors: str
           score: r.value.score || 0,
           source: "hackernews",
         });
+        if (trends.length >= 10) break;
       }
     }
   } catch (err) {

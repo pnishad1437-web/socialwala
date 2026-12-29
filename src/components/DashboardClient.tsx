@@ -329,7 +329,7 @@ export default function DashboardClient() {
   const activeTitle = navItems.find(([id]) => id === tab)?.[1] || "Overview";
 
   return (
-    <div className="min-h-screen bg-[#ECEEEB] text-[#141517] flex pb-20 md:pb-0">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#ECEEEB] text-[#141517] flex pb-20 md:pb-0">
       {/* Desktop Dark Charcoal Sidebar (Flux / Nixtio style) */}
       <aside className="hidden md:flex md:flex-col md:w-64 md:shrink-0 bg-[#141517] text-white p-4 sticky top-0 h-screen justify-between">
         <div className="space-y-6">
@@ -442,7 +442,7 @@ export default function DashboardClient() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 md:px-6 py-5 space-y-5">
+        <main className="mx-auto w-full max-w-6xl overflow-x-hidden px-4 md:px-6 py-5 space-y-5">
           {/* Status Summary Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <StatCard
@@ -985,36 +985,36 @@ export default function DashboardClient() {
             </div>
           </div>
         ) : tab === "agents" ? (
-          <div className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-white">
+          <div className="rounded-[28px] border border-black/5 bg-white p-5 sm:p-6 space-y-4 shadow-sm">
+            <h2 className="text-base font-bold text-[#141517]">
               Multi-Agent Pipeline Trace (Boss → Manager → 3-Agent Review)
             </h2>
             {!activeBatch ? (
-              <p className="text-xs text-slate-400">Run Daily Agents to inspect the live trace.</p>
+              <p className="text-xs text-neutral-500">Run Daily Agents to inspect the live trace.</p>
             ) : (
               <ol className="space-y-3">
                 {activeBatch.trace.map((step, i) => (
                   <li
                     key={i}
-                    className="rounded-xl border border-[#1f2a40] bg-[#0b0f19] p-3.5 flex items-start gap-3"
+                    className="rounded-2xl border border-black/5 bg-[#F5F6F4] p-4 flex items-start gap-3"
                   >
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-xs font-bold text-indigo-300">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#141517] text-xs font-bold text-[#D9F05A]">
                       {i + 1}
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-white">{step.agent} Agent</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-[#141517]">{step.agent} Agent</span>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] ${
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
                             step.status === "completed"
-                              ? "bg-emerald-500/15 text-emerald-300"
-                              : "bg-amber-500/15 text-amber-300"
+                              ? "bg-[#D9F05A] text-[#141517]"
+                              : "bg-[#C7BEFA] text-[#141517]"
                           }`}
                         >
                           {step.status === "completed" ? "live" : "template fallback"}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-slate-400">{step.summary}</p>
+                      <p className="mt-1 text-xs text-neutral-600 break-words">{step.summary}</p>
                     </div>
                   </li>
                 ))}
