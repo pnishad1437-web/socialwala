@@ -1,5 +1,11 @@
-const CACHE_NAME = "socialwala-shell-v2";
-const APP_SHELL_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE_NAME = "socialwala-shell-v3";
+const APP_SHELL_ASSETS = [
+  "/manifest.json",
+  "/icons/icon-192.webp",
+  "/icons/icon-512.webp",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+];
 
 function isAllowedExternalTarget(url) {
   if (url.protocol !== "https:") return false;

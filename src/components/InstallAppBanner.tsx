@@ -87,7 +87,7 @@ export function InstallAppBanner({ alwaysShow = false }: { alwaysShow?: boolean 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <img
-            src="/icons/icon-192.png"
+            src="/icons/icon-192.webp"
             alt="Socialwala"
             className="h-11 w-11 shrink-0 rounded-xl bg-black object-cover shadow-sm"
           />
