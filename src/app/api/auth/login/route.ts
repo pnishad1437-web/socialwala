@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { Redis } from "@upstash/redis";
 import {
   SESSION_COOKIE_NAME,
@@ -13,6 +14,14 @@ export const dynamic = "force-dynamic";
 const MAX_FAILED_ATTEMPTS = 5;
 const WINDOW_SECONDS = 15 * 60; // 15 minutes
 const MAX_PASSWORD_LENGTH = 256;
+const MAX_NAME_LENGTH = 64;
+
+function verifyLoginName(input: string): boolean {
+  const expected = process.env.APP_LOGIN_NAME?.trim() || "Ramanju";
+  const a = crypto.createHash("sha256").update(input.trim()).digest();
+  const b = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 interface MemoryLimitEntry {
   count: number;
@@ -149,23 +158,27 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { password?: string };
+  let body: { name?: string; password?: string };
   try {
-    body = (await req.json()) as { password?: string };
+    body = (await req.json()) as { name?: string; password?: string };
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
+  const name = typeof body.name === "string" ? body.name : "";
   const password = typeof body.password === "string" ? body.password : "";
-  if (password.length > MAX_PASSWORD_LENGTH) {
+  if (name.length > MAX_NAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
     return NextResponse.json(
-      { error: `Password must be at most ${MAX_PASSWORD_LENGTH} characters.` },
+      { error: "Invalid name or password length." },
       { status: 400 }
     );
   }
 
-  const valid = await verifyAppPassword(password);
-  if (!valid) {
+  const [nameValid, passValid] = await Promise.all([
+    Promise.resolve(verifyLoginName(name)),
+    verifyAppPassword(password),
+  ]);
+  if (!nameValid || !passValid) {
     const attempt = await recordFailedAttempt(ip);
     if (attempt.count >= MAX_FAILED_ATTEMPTS) {
       return NextResponse.json(
@@ -178,7 +191,7 @@ export async function POST(req: NextRequest) {
     }
     // Small delay slows down brute-force attempts
     await new Promise((r) => setTimeout(r, 350));
-    return NextResponse.json({ error: "Wrong password." }, { status: 401 });
+    return NextResponse.json({ error: "Invalid name or password." }, { status: 401 });
   }
 
   await resetFailedAttempts(ip);

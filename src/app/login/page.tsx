@@ -6,6 +6,7 @@ import { Lock, Loader2, ArrowRight } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -18,7 +19,7 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ name, password }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -49,6 +50,16 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Enter name"
+            autoComplete="username"
+            required
+            className="min-h-[48px] w-full rounded-2xl border border-black/10 bg-[#F5F6F4] px-4 py-3 text-sm text-[#141517] placeholder:text-neutral-400 focus:border-[#141517] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#D9F05A]"
+          />
+
+          <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -66,7 +77,7 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={loading || !password}
+            disabled={loading || !name.trim() || !password}
             className="min-h-[48px] w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#141517] px-4 py-3 text-sm font-bold text-white hover:bg-[#23252a] disabled:opacity-50 transition shadow-sm"
           >
             {loading ? (
