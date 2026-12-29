@@ -326,6 +326,18 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
       2. ElevenLabs free premade voice (Adam) on 402 paid_plan_required
       3. Free Edge-TTS Indian English neural voice (+18% fast cadence)
     """
+    # Use native Indian English male Edge-TTS first for crystal-clear Indian pronunciation,
+    # natural currency/company names, and zero accent mismatch.
+    try:
+        comm = edge_tts.Communicate(text=text, voice="en-IN-PrabhatNeural", rate="+12%", pitch="+0Hz")
+        await comm.save(str(out_path))
+        if out_path.exists() and out_path.stat().st_size > 512:
+            print(f"Voice OK: Edge-TTS (en-IN-PrabhatNeural +12%, {out_path.stat().st_size} bytes)")
+            return "edge-tts:en-IN-PrabhatNeural"
+    except Exception as exc:
+        print(f"Edge-TTS Indian English failed: {type(exc).__name__}")
+
+    # Backup: ElevenLabs (Brian -> Adam -> custom)
     api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     raw_voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "")
     voice_id = re.sub(r"[^a-zA-Z0-9_-]", "", raw_voice_id)
@@ -389,16 +401,6 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
                     print(f"ElevenLabs error ({vid}/{model_id}): {type(exc).__name__}")
                     break
 
-    # Layer 3: Guaranteed free Edge-TTS fast neural voiceover
-    try:
-        comm = edge_tts.Communicate(text=text, voice=edge_voice, rate="+18%", pitch="+0Hz")
-        await comm.save(str(out_path))
-        if out_path.exists() and out_path.stat().st_size > 512:
-            print(f"Voice OK: Edge-TTS ({edge_voice} +18%, {out_path.stat().st_size} bytes)")
-            return f"edge-tts:{edge_voice}"
-    except Exception as exc:
-        print(f"Edge-TTS fallback failed: {type(exc).__name__}")
-
     return None
 
 
@@ -435,45 +437,79 @@ def speed_up_audio(src: Path, dst: Path, tempo: float = 1.18) -> Path:
     return src
 
 
+def humanize_perk_for_speech(perk: str) -> str:
+    """Turn stiff currency strings into natural spoken Indian English."""
+    raw = str(perk or "").strip()
+    if not raw:
+        return ""
+    lower = raw.lower()
+    if any(skip in lower for skip in ("ctc disclosed", "open now", "full time", "online", "competitive")):
+        return ""
+
+    # "$125,000 - $135,000 USD / year" -> "125 to 135K dollars a year"
+    range_usd = re.search(r"\$\s*([\d,]+)\s*[-–to]+\s*\$?\s*([\d,]+)", raw)
+    if range_usd:
+        n1 = int(range_usd.group(1).replace(",", ""))
+        n2 = int(range_usd.group(2).replace(",", ""))
+        if n1 >= 1000 and n2 >= 1000:
+            v1 = f"{n1 // 1000}" if n1 % 1000 == 0 else f"{n1 / 1000:.1f}"
+            v2 = f"{n2 // 1000}" if n2 % 1000 == 0 else f"{n2 / 1000:.1f}"
+            suffix = " a year" if "year" in lower or "/yr" in lower else ""
+            return f"{v1} to {v2}K dollars{suffix}"
+
+    # "$25,000 Prize Pool" -> "25K dollars in prizes"
+    single_usd = re.search(r"\$\s*([\d,]+)", raw)
+    if single_usd:
+        n = int(single_usd.group(1).replace(",", ""))
+        label = f"{n // 1000}K" if n >= 1000 and n % 1000 == 0 else (f"{n / 1000:.1f}K" if n >= 1000 else str(n))
+        return f"{label} dollars in prizes" if "prize" in lower else f"{label} dollars"
+
+    # "₹25,000" / "₹1,50,000" -> "25 thousand rupees" / "1.5 lakh rupees"
+    single_inr = re.search(r"(?:₹|rs\.?|inr)\s*([\d,]+)", raw, re.I)
+    if single_inr:
+        n = int(single_inr.group(1).replace(",", ""))
+        if n >= 100000:
+            lakhs = n / 100000
+            val = f"{int(lakhs)}" if n % 100000 == 0 else f"{lakhs:.1f}"
+            return f"{val} lakh rupees"
+        if n >= 1000:
+            th = n / 1000
+            val = f"{int(th)}" if n % 1000 == 0 else f"{th:.1f}"
+            return f"{val} thousand rupees"
+        return f"{n} rupees"
+
+    return raw.replace("USD", "dollars").replace("INR", "rupees").replace("/", " per ")
+
+
 def build_natural_spoken_script(opp: dict, rank: int = 1) -> str:
-    """Natural, everyday Hinglish script (not over-Hindi, real Indian student vibe)."""
+    """Natural Indian English script strictly synced to on-screen rank (01/02/03)."""
     cat = str(opp.get("category") or "").lower()
-    title = str(opp.get("title") or "yeh opportunity").strip()
-    org = str(opp.get("organizer") or "top company").strip()
+    title = str(opp.get("title") or "this opening").strip()
+    org = str(opp.get("organizer") or "a top team").strip()
     loc = str(opp.get("location") or "online").strip()
-    perk = str(opp.get("perk") or "").strip()
-    deadline = str(opp.get("deadline") or "jaldi").strip()
+    spoken_perk = humanize_perk_for_speech(str(opp.get("perk") or ""))
+    deadline = str(opp.get("deadline") or "soon").strip()
+
+    openers = {1: "First up", 2: "Second", 3: "And finally"}
+    lead = openers.get(rank, f"Number {rank}")
 
     if "hack" in cat or "quiz" in cat or "event" in cat or "comp" in cat:
-        prize_part = (
-            f", jahan aap {perk} tak jeet sakte ho"
-            if perk and not perk.lower().startswith(("ctc", "open", "full", "online"))
-            else ""
-        )
+        kind = "a quiz" if "quiz" in cat else "a hackathon"
+        prize_part = f", with {spoken_perk}" if spoken_perk else ""
         return (
-            f"Sabse pehle hai {title}, {loc} mein{prize_part}. "
-            f"Registration bilkul free hai, toh {deadline} se pehle check kar lena!"
+            f"{lead}, {kind}: {title}, happening {loc}{prize_part}. "
+            f"Registration is free, so apply before {deadline}."
         )
     if "intern" in cat or "intern" in title.lower():
-        offer_part = (
-            f", offering {perk}"
-            if perk and not perk.lower().startswith(("ctc", "open"))
-            else ""
-        )
-        opener = "Next hai" if rank == 2 else "Ek aur badhiya"
+        offer_part = f", offering {spoken_perk}" if spoken_perk else ""
         return (
-            f"{opener} {org} ki internship, {title} role ke liye, {loc} mein{offer_part}. "
-            f"Last date hai {deadline}!"
+            f"{lead}, an internship at {org} for {title}, based in {loc}{offer_part}. "
+            f"Applications close on {deadline}."
         )
-    pkg_part = (
-        f", package {perk}"
-        if perk and any(sym in perk for sym in ("₹", "$", "LPA", "USD", "INR"))
-        else ""
-    )
-    opener = "Aur last mein hai job opening" if rank == 3 else "Next hai job opening"
+    pkg_part = f", offering {spoken_perk}" if spoken_perk else ""
     return (
-        f"{opener} {title} ke liye, {org} mein, {loc}{pkg_part}. "
-        f"Deadline miss mat karna!"
+        f"{lead}, a job opening for {title} at {org}, {loc}{pkg_part}. "
+        f"Don't miss the deadline on {deadline}."
     )
 
 
@@ -520,11 +556,11 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         hook_vo_raw = tmp_dir / "vo_hook_raw.mp3"
         hook_vo_fast = tmp_dir / "vo_hook.mp3"
         hook_has_vo = await synthesize_voice_mp3(
-            "Hey guys! Aaj ke top three opportunities miss mat karna!",
+            "Hey everyone! Here are today's top three opportunities you shouldn't miss.",
             hook_vo_raw,
             edge_choice,
         )
-        hook_audio_path = speed_up_audio(hook_vo_raw, hook_vo_fast, 1.18) if hook_has_vo else None
+        hook_audio_path = speed_up_audio(hook_vo_raw, hook_vo_fast, 1.06) if hook_has_vo else None
         hook_dur = (ffprobe_duration(hook_audio_path) + 0.25) if hook_audio_path else 2.6
         if hook_audio_path:
             voice_events.append((0.08, hook_audio_path))
@@ -577,7 +613,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             opp_vo_fast = tmp_dir / f"vo_opp_{rank}.mp3"
             spoken = build_natural_spoken_script(opp, rank)
             opp_has_vo = await synthesize_voice_mp3(spoken, opp_vo_raw, edge_choice)
-            opp_audio_path = speed_up_audio(opp_vo_raw, opp_vo_fast, 1.18) if opp_has_vo else None
+            opp_audio_path = speed_up_audio(opp_vo_raw, opp_vo_fast, 1.06) if opp_has_vo else None
             det_dur = max(4.2, (ffprobe_duration(opp_audio_path) + 0.30)) if opp_audio_path else 4.6
 
             det_dir = tmp_dir / f"seg_det_{rank}"
@@ -601,11 +637,11 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         cta_vo_raw = tmp_dir / "vo_cta_raw.mp3"
         cta_vo_fast = tmp_dir / "vo_cta.mp3"
         cta_has_vo = await synthesize_voice_mp3(
-            "Bas itna hi aaj ke liye! Daily opportunities ke liye follow kar lena.",
+            "That's all for today! Follow for more daily opportunities.",
             cta_vo_raw,
             edge_choice,
         )
-        cta_audio_path = speed_up_audio(cta_vo_raw, cta_vo_fast, 1.18) if cta_has_vo else None
+        cta_audio_path = speed_up_audio(cta_vo_raw, cta_vo_fast, 1.06) if cta_has_vo else None
         cta_dur = max(2.4, (ffprobe_duration(cta_audio_path) + 0.35)) if cta_audio_path else 2.4
 
         cta_dir = tmp_dir / "seg_cta"
