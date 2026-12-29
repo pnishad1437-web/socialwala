@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import datetime
 import json
 import os
 import re
@@ -32,11 +33,116 @@ WIDTH = 1080
 HEIGHT = 1920
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
-PART_PALETTES = [
-    {"bg": (240, 84, 35), "ink": (255, 255, 255), "accent": (217, 240, 90), "dark": (18, 19, 22)},
-    {"bg": (27, 90, 232), "ink": (255, 255, 255), "accent": (246, 222, 78), "dark": (14, 18, 30)},
-    {"bg": (18, 19, 22), "ink": (255, 255, 255), "accent": (217, 240, 90), "dark": (28, 30, 36)},
+DAILY_TEMPLATES = [
+    {
+        "name": "Editorial Warm",
+        "hook_bg": (14, 15, 18),
+        "hook_accent": (217, 240, 90),
+        "detail_bg": (245, 244, 240),
+        "detail_grid": (230, 228, 222),
+        "detail_card": (255, 255, 255),
+        "detail_card_border": (224, 222, 214),
+        "detail_ink": (16, 17, 20),
+        "detail_pill_bg": (217, 240, 90),
+        "detail_pill_ink": (14, 15, 18),
+        "cta_bg": (217, 240, 90),
+        "cta_ink": (14, 15, 18),
+        "parts": [
+            {"bg": (240, 84, 35), "ink": (255, 255, 255), "accent": (217, 240, 90)},
+            {"bg": (27, 90, 232), "ink": (255, 255, 255), "accent": (246, 222, 78)},
+            {"bg": (18, 19, 22), "ink": (255, 255, 255), "accent": (217, 240, 90)},
+        ],
+    },
+    {
+        "name": "Cyber Dark",
+        "hook_bg": (10, 12, 18),
+        "hook_accent": (34, 211, 238),
+        "detail_bg": (14, 17, 24),
+        "detail_grid": (28, 34, 48),
+        "detail_card": (24, 28, 40),
+        "detail_card_border": (46, 56, 78),
+        "detail_ink": (244, 246, 252),
+        "detail_pill_bg": (34, 211, 238),
+        "detail_pill_ink": (10, 12, 18),
+        "cta_bg": (34, 211, 238),
+        "cta_ink": (10, 12, 18),
+        "parts": [
+            {"bg": (109, 40, 217), "ink": (255, 255, 255), "accent": (34, 211, 238)},
+            {"bg": (15, 118, 110), "ink": (255, 255, 255), "accent": (217, 240, 90)},
+            {"bg": (24, 24, 38), "ink": (255, 255, 255), "accent": (244, 114, 182)},
+        ],
+    },
+    {
+        "name": "Poster Lime",
+        "hook_bg": (193, 234, 8),
+        "hook_accent": (18, 19, 22),
+        "detail_bg": (255, 255, 255),
+        "detail_grid": (236, 236, 236),
+        "detail_card": (247, 248, 244),
+        "detail_card_border": (20, 20, 19),
+        "detail_ink": (14, 15, 18),
+        "detail_pill_bg": (193, 234, 8),
+        "detail_pill_ink": (14, 15, 18),
+        "cta_bg": (14, 15, 18),
+        "cta_ink": (193, 234, 8),
+        "parts": [
+            {"bg": (193, 234, 8), "ink": (14, 15, 18), "accent": (14, 15, 18)},
+            {"bg": (255, 90, 0), "ink": (255, 255, 255), "accent": (255, 255, 255)},
+            {"bg": (16, 17, 20), "ink": (255, 255, 255), "accent": (193, 234, 8)},
+        ],
+    },
+    {
+        "name": "Cobalt Studio",
+        "hook_bg": (27, 90, 232),
+        "hook_accent": (244, 208, 63),
+        "detail_bg": (241, 245, 255),
+        "detail_grid": (220, 228, 248),
+        "detail_card": (255, 255, 255),
+        "detail_card_border": (198, 212, 244),
+        "detail_ink": (15, 23, 42),
+        "detail_pill_bg": (244, 208, 63),
+        "detail_pill_ink": (15, 23, 42),
+        "cta_bg": (244, 208, 63),
+        "cta_ink": (15, 23, 42),
+        "parts": [
+            {"bg": (27, 90, 232), "ink": (255, 255, 255), "accent": (244, 208, 63)},
+            {"bg": (185, 28, 28), "ink": (255, 255, 255), "accent": (255, 255, 255)},
+            {"bg": (244, 208, 63), "ink": (15, 23, 42), "accent": (15, 23, 42)},
+        ],
+    },
+    {
+        "name": "Warm Cream",
+        "hook_bg": (24, 56, 46),
+        "hook_accent": (230, 184, 76),
+        "detail_bg": (250, 246, 238),
+        "detail_grid": (234, 227, 214),
+        "detail_card": (255, 255, 255),
+        "detail_card_border": (224, 214, 198),
+        "detail_ink": (20, 20, 19),
+        "detail_pill_bg": (217, 119, 87),
+        "detail_pill_ink": (255, 255, 255),
+        "cta_bg": (24, 56, 46),
+        "cta_ink": (250, 246, 238),
+        "parts": [
+            {"bg": (217, 119, 87), "ink": (255, 255, 255), "accent": (250, 246, 238)},
+            {"bg": (24, 56, 46), "ink": (255, 255, 255), "accent": (230, 184, 76)},
+            {"bg": (230, 184, 76), "ink": (20, 20, 19), "accent": (20, 20, 19)},
+        ],
+    },
 ]
+
+PART_PALETTES = DAILY_TEMPLATES[0]["parts"]
+
+
+def pick_daily_template(project: dict) -> tuple[dict, int]:
+    """Rotate deterministically through 5 distinct video templates every single day."""
+    today_idx = datetime.datetime.utcnow().timetuple().tm_yday
+    id_str = str(project.get("id") or "")
+    # Extract dayOffset suffix (-dN) if present so back-to-back renders also rotate templates
+    m = re.search(r"-d(\d+)$", id_str)
+    offset = int(m.group(1)) if m else 0
+    idx = (today_idx + offset) % len(DAILY_TEMPLATES)
+    return DAILY_TEMPLATES[idx], idx
 
 
 def load_font(size: int, style: str = "bold") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -108,8 +214,15 @@ def paste_cutout_sticker(
         pass
 
 
-def draw_hook_frame(text_slice: str, cursor_on: bool) -> Image.Image:
-    img = Image.new("RGB", (WIDTH, HEIGHT), (14, 15, 18))
+def draw_hook_frame(text_slice: str, cursor_on: bool, tpl: dict | None = None) -> Image.Image:
+    t = tpl or DAILY_TEMPLATES[0]
+    hook_bg = t["hook_bg"]
+    hook_accent = t["hook_accent"]
+    is_light_bg = (hook_bg[0] * 0.299 + hook_bg[1] * 0.587 + hook_bg[2] * 0.114) > 150
+    hook_ink = (14, 15, 18) if is_light_bg else (255, 255, 255)
+    tag_ink = (255, 255, 255) if (hook_accent[0] * 0.299 + hook_accent[1] * 0.587 + hook_accent[2] * 0.114) < 120 else (14, 15, 18)
+
+    img = Image.new("RGB", (WIDTH, HEIGHT), hook_bg)
     draw = ImageDraw.Draw(img)
 
     f_tag = load_font(30, "mono")
@@ -117,17 +230,17 @@ def draw_hook_frame(text_slice: str, cursor_on: bool) -> Image.Image:
     f_sub = load_font(38, "light")
 
     # Small crisp top live tag
-    draw.rounded_rectangle([84, 280, 390, 342], radius=31, fill=(217, 240, 90))
-    draw.text((116, 294), "3 LIVE DROPS", fill=(14, 15, 18), font=f_tag)
+    draw.rounded_rectangle([84, 280, 390, 342], radius=31, fill=hook_accent)
+    draw.text((116, 294), "3 LIVE DROPS", fill=tag_ink, font=f_tag)
 
     display = text_slice + ("|" if cursor_on else "")
     wrapped = textwrap.wrap(display, width=14)[:4]
     y = 660
     for ln in wrapped:
-        draw.text((84, y), ln, fill=(255, 255, 255), font=f_big)
+        draw.text((84, y), ln, fill=hook_ink, font=f_big)
         y += 116
 
-    draw.text((84, 1340), "Wait till you see #1 ->", fill=(217, 240, 90), font=f_sub)
+    draw.text((84, 1340), "Wait till you see 01 ->", fill=hook_accent, font=f_sub)
     return img
 
 
@@ -183,16 +296,18 @@ def draw_detail_typed_frame(
     progress: float,
     cursor_on: bool,
     sticker_rel: str,
+    tpl: dict | None = None,
 ) -> Image.Image:
     """Progressive typewriter reveal of the REAL opportunity details + corner cutout sticker."""
-    img = Image.new("RGB", (WIDTH, HEIGHT), (245, 244, 240))
+    t = tpl or DAILY_TEMPLATES[0]
+    img = Image.new("RGB", (WIDTH, HEIGHT), t["detail_bg"])
     draw = ImageDraw.Draw(img)
 
-    # Subtle 48px editorial dot/line grid
+    # Subtle 54px editorial grid
     for x in range(0, WIDTH + 1, 54):
-        draw.line([(x, 0), (x, HEIGHT)], fill=(230, 228, 222), width=1)
+        draw.line([(x, 0), (x, HEIGHT)], fill=t["detail_grid"], width=1)
     for y in range(0, HEIGHT + 1, 54):
-        draw.line([(0, y), (WIDTH, y)], fill=(230, 228, 222), width=1)
+        draw.line([(0, y), (WIDTH, y)], fill=t["detail_grid"], width=1)
 
     # Top rank bar
     f_badge = load_font(30, "mono")
@@ -205,7 +320,7 @@ def draw_detail_typed_frame(
     cat_label = f"{rank:02d}  {str(item.get('category', 'DROP')).upper()[:12]}"
     draw.text((100, 251), cat_label, fill=pal["ink"], font=f_badge)
 
-    # Title typewriter reveal (0%..65% of progress)
+    # Title typewriter reveal (0%..58% of progress)
     full_title = str(item.get("title") or "Live Opportunity").strip()
     t_frac = min(1.0, progress / 0.58)
     shown_title = full_title[: max(1, int(round(len(full_title) * t_frac)))]
@@ -214,7 +329,7 @@ def draw_detail_typed_frame(
     t_lines = textwrap.wrap(shown_title, width=18)[:4]
     y = 370
     for ln in t_lines:
-        draw.text((72, y), ln, fill=(16, 17, 20), font=f_title)
+        draw.text((72, y), ln, fill=t["detail_ink"], font=f_title)
         y += 86
 
     # Crisp accent divider
@@ -222,7 +337,7 @@ def draw_detail_typed_frame(
     draw.rectangle([72, y, 220, y + 10], fill=pal["bg"])
     y += 42
 
-    # Details reveal (55%..95% of progress)
+    # Details reveal (45%..90% of progress)
     details = [
         f"ORG      :  {str(item.get('organizer') or 'Verified')[:24]}",
         f"LOCATION :  {str(item.get('location') or 'Online')[:24]}",
@@ -236,8 +351,8 @@ def draw_detail_typed_frame(
         shown_lines = full_block[:shown_chars].split("\n")
         for i, ln in enumerate(shown_lines):
             suffix = "|" if (d_frac < 1.0 and i == len(shown_lines) - 1 and cursor_on) else ""
-            draw.rounded_rectangle([72, y - 6, WIDTH - 72, y + 54], radius=14, fill=(255, 255, 255), outline=(224, 222, 214), width=2)
-            draw.text((98, y + 8), ln + suffix, fill=(24, 24, 27), font=f_mono)
+            draw.rounded_rectangle([72, y - 6, WIDTH - 72, y + 54], radius=14, fill=t["detail_card"], outline=t["detail_card_border"], width=2)
+            draw.text((98, y + 8), ln + suffix, fill=t["detail_ink"], font=f_mono)
             y += 74
 
     # Small tilted corner meme/anime cutout badge (fun artifact, NOT a full ad banner!)
@@ -250,24 +365,25 @@ def draw_detail_typed_frame(
         clean_url = clean_url[:29] + "..."
     px, py, pw, ph = 72, 1365, WIDTH - 144, 118
     draw.rounded_rectangle([px + 8, py + 8, px + pw + 8, py + ph + 8], radius=24, fill=(14, 15, 18))
-    draw.rounded_rectangle([px, py, px + pw, py + ph], radius=24, fill=(217, 240, 90), outline=(14, 15, 18), width=4)
-    draw.text((px + 30, py + 16), "APPLY LINK (ALSO IN CAPTION)", fill=(20, 20, 19), font=load_font(22, "bold"))
-    draw.text((px + 30, py + 54), clean_url, fill=(10, 10, 12), font=f_url)
+    draw.rounded_rectangle([px, py, px + pw, py + ph], radius=24, fill=t["detail_pill_bg"], outline=(14, 15, 18), width=4)
+    draw.text((px + 30, py + 16), "APPLY LINK (ALSO IN CAPTION)", fill=t["detail_pill_ink"], font=load_font(22, "bold"))
+    draw.text((px + 30, py + 54), clean_url, fill=t["detail_pill_ink"], font=f_url)
 
     return img
 
 
-def draw_cta_frame() -> Image.Image:
-    img = Image.new("RGB", (WIDTH, HEIGHT), (217, 240, 90))
+def draw_cta_frame(tpl: dict | None = None) -> Image.Image:
+    t = tpl or DAILY_TEMPLATES[0]
+    img = Image.new("RGB", (WIDTH, HEIGHT), t["cta_bg"])
     draw = ImageDraw.Draw(img)
     f_l = load_font(76, "light")
     f_b = load_font(104, "bold")
     lines = [("All 3 apply links", f_l), ("IN CAPTION", f_b), ("Save before deadlines", f_l)]
-    heights = [text_size(draw, t, f)[1] for t, f in lines]
+    heights = [text_size(draw, txt, f)[1] for txt, f in lines]
     y = HEIGHT // 2 - (sum(heights) + 30 * (len(lines) - 1)) // 2
-    for (t, f), h in zip(lines, heights):
-        w, _ = text_size(draw, t, f)
-        draw.text(((WIDTH - w) // 2, y), t, fill=(14, 15, 18), font=f)
+    for (txt, f), h in zip(lines, heights):
+        w, _ = text_size(draw, txt, f)
+        draw.text(((WIDTH - w) // 2, y), txt, fill=t["cta_ink"], font=f)
         y += h + 30
     return img
 
@@ -548,7 +664,10 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         ]
     opportunities = opportunities[:3]
 
-    stickers = ["memes/6.webp", "dsa/1.jpg", "memes/5.webp"]
+    daily_tpl, tpl_idx = pick_daily_template(project)
+    print(f"Daily Video Template: {daily_tpl['name']} (#{tpl_idx + 1}/{len(DAILY_TEMPLATES)})")
+    all_stickers = ["memes/6.webp", "dsa/1.jpg", "memes/5.webp", "memes/4.webp", "dsa/2.jpg", "memes/3.webp", "dsa/3.jpg"]
+    stickers = [all_stickers[(tpl_idx + i * 2) % len(all_stickers)] for i in range(3)]
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     (output_path.parent / "captions.vtt").write_text("WEBVTT\n\n", encoding="utf-8")
@@ -591,7 +710,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         for f_idx in range(hook_frames):
             frac = min(1.0, (f_idx + 1) / max(1, hook_frames - 6))
             shown = hook_text[: max(1, int(round(len(hook_text) * frac)))]
-            draw_hook_frame(shown, cursor_on=(f_idx % 4 < 2)).save(hook_dir / f"frame_{f_idx:04d}.png")
+            draw_hook_frame(shown, cursor_on=(f_idx % 4 < 2), tpl=daily_tpl).save(hook_dir / f"frame_{f_idx:04d}.png")
         hook_mp4 = tmp_dir / "seg_hook.mp4"
         encode_sequence_to_mp4(hook_dir, fps, hook_mp4)
         segment_paths.append(hook_mp4)
@@ -606,7 +725,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         # 2. Three-part countdown: Suspense -> Typewriter Reveal + Details (duration strictly synced to voice!)
         for idx, opp in enumerate(opportunities):
             rank = idx + 1
-            pal = PART_PALETTES[idx % len(PART_PALETTES)]
+            pal = daily_tpl["parts"][idx % len(daily_tpl["parts"])]
             sticker_rel = stickers[idx % len(stickers)]
 
             # 2a. Quick punchy suspense card (1.05s — energetic, zero dead air!)
@@ -642,7 +761,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             det_frames = max(24, int(round(det_dur * fps)))
             for f_idx in range(det_frames):
                 prog = min(1.0, (f_idx + 1) / max(1, int(det_frames * 0.72)))
-                draw_detail_typed_frame(rank, opp, pal, prog, cursor_on=(f_idx % 4 < 2), sticker_rel=sticker_rel).save(
+                draw_detail_typed_frame(rank, opp, pal, prog, cursor_on=(f_idx % 4 < 2), sticker_rel=sticker_rel, tpl=daily_tpl).save(
                     det_dir / f"frame_{f_idx:04d}.png"
                 )
             det_mp4 = tmp_dir / f"seg_det_{rank}.mp4"
@@ -674,7 +793,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
 
         cta_dir = tmp_dir / "seg_cta"
         cta_dir.mkdir()
-        cta_img = draw_cta_frame()
+        cta_img = draw_cta_frame(tpl=daily_tpl)
         for f_idx in range(max(12, int(round(cta_dur * fps)))):
             cta_img.save(cta_dir / f"frame_{f_idx:04d}.png")
         cta_mp4 = tmp_dir / "seg_cta.mp4"
