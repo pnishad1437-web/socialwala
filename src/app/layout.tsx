@@ -4,8 +4,17 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Socialwala — Devengers & Webhurry Command Center",
-  description:
-    "Personal multi-agent social media hub for Devengers and Webhurry with 1-tap approval notifications.",
+  description: "Private personal workspace.",
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+    },
+  },
   manifest: "/manifest.json",
   icons: {
     icon: "/icon.svg",

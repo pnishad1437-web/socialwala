@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
+  Lock,
   MessageCircle,
   MessageSquareReply,
   Pencil,
@@ -298,6 +299,15 @@ export default function DashboardClient() {
     showToast(perm === "granted" ? "Approve notifications enabled!" : "Permission denied");
   };
 
+  const handleLock = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // redirect anyway
+    }
+    window.location.href = "/login";
+  };
+
   const pendingCount = activeBatch
     ? activeBatch.items.filter((i) => i.status === "pending_approval").length
     : 0;
@@ -323,6 +333,13 @@ export default function DashboardClient() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={handleLock}
+              title="Lock app (Sign out)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#2a3856] bg-[#111827] text-slate-300 hover:bg-[#1a2234] hover:text-white transition"
+            >
+              <Lock className="h-3.5 w-3.5" />
+            </button>
             <button
               onClick={() => handleGenerate(rotateOffset + 1)}
               disabled={generating}
