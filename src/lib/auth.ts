@@ -1,7 +1,9 @@
 export const SESSION_COOKIE_NAME = "socialwala_session";
-export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 function getAuthSecret(): string {
+  const sessionSecret = process.env.SESSION_SECRET?.trim();
+  if (sessionSecret) return sessionSecret;
   // Derive signing secret from APP_PASSWORD + optional CRON_SECRET so it never uses a hardcoded key
   const pw = process.env.APP_PASSWORD?.trim() || "";
   const extra = process.env.CRON_SECRET?.trim() || "";
@@ -55,7 +57,7 @@ export async function verifySessionToken(token: string | undefined): Promise<boo
   const parts = token.split(".");
   if (parts.length !== 3) return false;
   const [role, expStr, providedSig] = parts;
-  if (role !== "owner") return false;
+  if (role !== "owner" || !/^\d+$/.test(expStr)) return false;
   const exp = Number(expStr);
   if (!Number.isFinite(exp) || exp <= Math.floor(Date.now() / 1000)) return false;
 

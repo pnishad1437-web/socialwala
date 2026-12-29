@@ -1,4 +1,5 @@
 import type { TrendTopic } from "@/lib/types";
+import { sanitizeExternalUrl } from "@/lib/url";
 
 interface HNItem {
   id: number;
@@ -32,10 +33,13 @@ export async function fetchTrends(): Promise<{ trends: TrendTopic[]; errors: str
 
     for (const r of items) {
       if (r.status === "fulfilled" && r.value?.title) {
+        const safeUrl =
+          sanitizeExternalUrl(r.value.url) ||
+          `https://news.ycombinator.com/item?id=${r.value.id}`;
         trends.push({
           id: `hn-${r.value.id}`,
           title: r.value.title,
-          url: r.value.url || `https://news.ycombinator.com/item?id=${r.value.id}`,
+          url: safeUrl,
           score: r.value.score || 0,
           source: "hackernews",
         });

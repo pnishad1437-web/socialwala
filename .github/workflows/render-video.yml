@@ -52,8 +52,23 @@ jobs:
           mkdir -p out
           if [ -n "$SCENE_JSON_INLINE" ]; then
             printf '%s' "$SCENE_JSON_INLINE" > out/scenes.json
-          elif [ -n "$SCENE_JSON_PATH" ] && [ -f "$SCENE_JSON_PATH" ]; then
-            cp "$SCENE_JSON_PATH" out/scenes.json
+          elif [ -n "$SCENE_JSON_PATH" ]; then
+            WORKSPACE_ROOT=$(realpath "$GITHUB_WORKSPACE")
+            RESOLVED_PATH=$(realpath -m "$WORKSPACE_ROOT/$SCENE_JSON_PATH")
+            case "$RESOLVED_PATH" in
+              "$WORKSPACE_ROOT"/*.json)
+                if [ -f "$RESOLVED_PATH" ]; then
+                  cp "$RESOLVED_PATH" out/scenes.json
+                else
+                  echo "Error: scene_json_path does not exist." >&2
+                  exit 1
+                fi
+                ;;
+              *)
+                echo "Error: scene_json_path must resolve to a .json file inside the workspace." >&2
+                exit 1
+                ;;
+            esac
           else
             echo "Error: Provide either scene_json_inline or a valid scene_json_path." >&2
             exit 1

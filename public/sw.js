@@ -77,10 +77,19 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl =
+  let targetUrl = "/";
+  const rawUrl =
     event.notification.data && typeof event.notification.data.url === "string"
       ? event.notification.data.url
       : "/";
+  try {
+    const resolved = new URL(rawUrl, self.location.origin);
+    if (resolved.origin === self.location.origin) {
+      targetUrl = resolved.toString();
+    }
+  } catch {
+    targetUrl = "/";
+  }
 
   event.waitUntil(
     self.clients

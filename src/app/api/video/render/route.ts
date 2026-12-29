@@ -4,6 +4,7 @@ const MAX_PAYLOAD_BYTES = 250 * 1024; // 250KB request limit
 const MAX_GITHUB_INPUT_BYTES = 62 * 1024; // Safe under GitHub workflow_dispatch 65KB limit
 const DEFAULT_REPO = "pnishad1437-web/socialwala";
 const REPO_PATTERN = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
+const REF_PATTERN = /^[a-zA-Z0-9._\/-]+$/;
 const ALLOWED_VOICES = new Set(["en-IN-NeerjaExpressiveNeural", "en-IN-PrabhatNeural"]);
 
 export async function POST(request: Request) {
@@ -79,6 +80,12 @@ export async function POST(request: Request) {
       );
     }
     const ref = process.env.GITHUB_REF?.trim() || "main";
+    if (!REF_PATTERN.test(ref) || ref.includes("..")) {
+      return NextResponse.json(
+        { status: "error", message: "Invalid GITHUB_REF configuration." },
+        { status: 500 }
+      );
+    }
     const actionsUrl = `https://github.com/${repo}/actions/workflows/render-video.yml`;
 
     if (!token) {
@@ -126,11 +133,10 @@ export async function POST(request: Request) {
       });
     }
 
-    const errText = await ghRes.text().catch(() => "");
     return NextResponse.json(
       {
         status: "error",
-        message: `GitHub dispatch failed (${ghRes.status}). ${errText.slice(0, 180)}`.trim(),
+        message: `GitHub dispatch failed (HTTP ${ghRes.status})`,
         actionsUrl,
       },
       { status: 502 }

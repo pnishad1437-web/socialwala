@@ -1,4 +1,5 @@
 import type { DevengersFeature, DevengersOpportunity } from "@/lib/types";
+import { sanitizeExternalUrl } from "@/lib/url";
 
 const BASE_URL = process.env.DEVENGERS_BASE_URL || "https://www.devengers.org";
 
@@ -78,6 +79,8 @@ interface RawDevengersEvent {
 
 function mapEvent(raw: RawDevengersEvent, fallbackFeatured = false): DevengersOpportunity | null {
   if (!raw.id || !raw.title || !raw.destination_url) return null;
+  const safeUrl = sanitizeExternalUrl(raw.destination_url);
+  if (!safeUrl) return null;
   return {
     id: String(raw.id),
     title: raw.title.trim(),
@@ -89,7 +92,7 @@ function mapEvent(raw: RawDevengersEvent, fallbackFeatured = false): DevengersOp
     experienceLevel: (raw.experience_level || "All").trim(),
     prizeDescription: (raw.prize_description || "").trim(),
     regDeadline: raw.reg_deadline || null,
-    destinationUrl: raw.destination_url.trim(),
+    destinationUrl: safeUrl,
     isFeatured: Boolean(raw.is_featured) || fallbackFeatured,
     tags: (raw.tags || "").trim(),
     source: (raw.source || "devengers").trim(),

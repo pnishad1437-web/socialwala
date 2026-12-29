@@ -5,6 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST() {
   const res = NextResponse.json({ ok: true });
+  res.headers.set("Clear-Site-Data", '"cache"');
   res.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

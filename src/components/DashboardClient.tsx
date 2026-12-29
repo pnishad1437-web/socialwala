@@ -27,6 +27,7 @@ import CarouselStudio from "@/components/CarouselStudio";
 import ReplyQueue from "@/components/ReplyQueue";
 import VideoStudio from "@/components/VideoStudio";
 import { auditCopy } from "@/lib/humanizer";
+import { sanitizeExternalUrl } from "@/lib/url";
 import type {
   ApprovalStatus,
   Brand,
@@ -762,7 +763,7 @@ export default function DashboardClient() {
                           ) : null}
                           {publishFeedback[item.id].externalUrl && (
                             <a
-                              href={publishFeedback[item.id].externalUrl}
+                              href={sanitizeExternalUrl(publishFeedback[item.id].externalUrl) || "#"}
                               target="_blank"
                               rel="noreferrer"
                               className="mt-1 inline-flex items-center gap-1 underline"
@@ -854,7 +855,7 @@ export default function DashboardClient() {
                   {sources?.jobs.slice(0, 12).map((j) => (
                     <a
                       key={j.id}
-                      href={j.destinationUrl}
+                      href={sanitizeExternalUrl(j.destinationUrl) || "#"}
                       target="_blank"
                       rel="noreferrer"
                       className="flex items-start justify-between gap-2 rounded-xl border border-[#1a2234] bg-[#0b0f19] p-3 hover:border-cyan-500/40 transition"
@@ -879,7 +880,7 @@ export default function DashboardClient() {
                   {sources?.webhurryTools.slice(0, 20).map((t) => (
                     <a
                       key={t.slug}
-                      href={t.url}
+                      href={sanitizeExternalUrl(t.url) || "#"}
                       target="_blank"
                       rel="noreferrer"
                       className="flex items-start justify-between gap-2 rounded-xl border border-[#1a2234] bg-[#0b0f19] p-3 hover:border-indigo-500/40 transition"
@@ -906,7 +907,7 @@ export default function DashboardClient() {
                     .map((e) => (
                       <a
                         key={e.id}
-                        href={e.destinationUrl}
+                        href={sanitizeExternalUrl(e.destinationUrl) || "#"}
                         target="_blank"
                         rel="noreferrer"
                         className="flex items-start justify-between gap-2 rounded-xl border border-[#1a2234] bg-[#0b0f19] p-3 hover:border-emerald-500/40 transition"
@@ -935,7 +936,7 @@ export default function DashboardClient() {
                   {sources?.trends.map((tr) => (
                     <a
                       key={tr.id}
-                      href={tr.url}
+                      href={sanitizeExternalUrl(tr.url) || "#"}
                       target="_blank"
                       rel="noreferrer"
                       className="flex items-start justify-between gap-2 rounded-xl border border-[#1a2234] bg-[#0b0f19] p-3 hover:border-amber-500/40 transition"

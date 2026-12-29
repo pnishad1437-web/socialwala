@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { appendPublishLog, readPublishLog } from "@/lib/store";
+import { appendPublishLog, readPublishLogStrict } from "@/lib/store";
 import type {
   ChannelConnectionStatus,
   ChannelId,
@@ -118,7 +118,19 @@ function normalizeLinkedInOrgUrn(raw: string): { ok: true; urn: string } | { ok:
 function isValidHttpsUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
-    return parsed.protocol === "https:";
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== "443") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!host) return false;
+    if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+      return false;
+    }
+    // Block IPv6 literals (e.g., [::1], [fe80::1])
+    if (host.startsWith("[") || host.includes(":")) return false;
+    // Block IPv4 literals (e.g., 127.0.0.1, 10.0.0.1, 169.254.169.254)
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
+    return true;
   } catch {
     return false;
   }
@@ -246,8 +258,7 @@ async function publishLinkedInOrg(params: {
   });
 
   if (!res.ok) {
-    const errText = (await res.text()).slice(0, 400);
-    return { ok: false, error: `LinkedIn API error (${res.status}): ${errText}` };
+    return { ok: false, error: `LinkedIn API error (HTTP ${res.status})` };
   }
 
   const restliId = res.headers.get("x-restli-id") || `li-${Date.now()}`;
@@ -277,8 +288,7 @@ async function publishX(params: {
   });
 
   if (!res.ok) {
-    const errText = (await res.text()).slice(0, 400);
-    return { ok: false, error: `X API error (${res.status}): ${errText}` };
+    return { ok: false, error: `X API error (HTTP ${res.status})` };
   }
 
   const data = (await res.json()) as { data?: { id?: string } };
@@ -317,8 +327,7 @@ async function publishInstagram(params: {
   });
 
   if (!createRes.ok) {
-    const errText = (await createRes.text()).slice(0, 400);
-    return { ok: false, error: `Instagram container error (${createRes.status}): ${errText}` };
+    return { ok: false, error: `Instagram container error (HTTP ${createRes.status})` };
   }
 
   const createData = (await createRes.json()) as { id?: string };
@@ -373,8 +382,7 @@ async function publishInstagram(params: {
   });
 
   if (!publishRes.ok) {
-    const errText = (await publishRes.text()).slice(0, 400);
-    return { ok: false, error: `Instagram publish error (${publishRes.status}): ${errText}` };
+    return { ok: false, error: `Instagram publish error (HTTP ${publishRes.status})` };
   }
 
   const publishData = (await publishRes.json()) as { id?: string };
@@ -424,7 +432,17 @@ export async function publishToChannel(params: PublishRequestParams): Promise<Pu
     };
   }
 
-  const logs = await readPublishLog();
+  let logs: PublishLogEntry[];
+  try {
+    logs = await readPublishLogStrict();
+  } catch {
+    return {
+      httpStatus: 503,
+      status: "failed",
+      channel: params.channel,
+      message: "Safety log unavailable — refusing to publish (fail-closed).",
+    };
+  }
   const contentHash = computeContentHash(content);
   const missingEnv = getMissingEnv(policy.requiredEnv);
   const configured = missingEnv.length === 0;

@@ -27,18 +27,26 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // If APP_PASSWORD is not configured, keep local development unblocked
+  // Fail closed in production / Vercel; allow unlocked mode only in local dev
   if (!isPasswordProtectionEnabled()) {
+    if (process.env.NODE_ENV === "production" || process.env.VERCEL === "1") {
+      return NextResponse.json(
+        { error: "APP_PASSWORD is not configured on this server." },
+        { status: 503 }
+      );
+    }
     return NextResponse.next();
   }
 
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   const valid = await verifySessionToken(token);
   if (valid) {
-    return NextResponse.next();
+    const res = NextResponse.next();
+    res.headers.set("Cache-Control", "private, no-store, max-age=0");
+    return res;
   }
 
-  if (pathname.startsWith("/api/")) {
+  if (pathname.toLowerCase().startsWith("/api/")) {
     return NextResponse.json(
       { error: "Unauthorized. Please sign in." },
       { status: 401 }

@@ -78,7 +78,9 @@ async function writeArray<T>(redisKey: string, filePath: string, data: T[]): Pro
   }
 
   await ensureDir();
-  await fs.writeFile(filePath, JSON.stringify(data, null, 2), "utf-8");
+  const tmpPath = `${filePath}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), "utf-8");
+  await fs.rename(tmpPath, filePath);
 }
 
 export async function readBatches(): Promise<DailyBatch[]> {
@@ -118,6 +120,33 @@ export async function updateBatchItem(
 
 export async function readPublishLog(): Promise<PublishLogEntry[]> {
   return readArray<PublishLogEntry>(REDIS_KEYS.publishLog, PUBLISH_LOG_FILE);
+}
+
+export async function readPublishLogStrict(): Promise<PublishLogEntry[]> {
+  const redis = getRedis();
+  if (redis) {
+    const value = await redis.get<PublishLogEntry[]>(REDIS_KEYS.publishLog);
+    if (value === null || value === undefined) return [];
+    if (!Array.isArray(value)) {
+      throw new Error("Invalid publish log structure in Redis.");
+    }
+    return value;
+  }
+
+  try {
+    await ensureDir();
+    const raw = await fs.readFile(PUBLISH_LOG_FILE, "utf-8");
+    const parsed = JSON.parse(raw) as PublishLogEntry[];
+    if (!Array.isArray(parsed)) {
+      throw new Error("Invalid publish log JSON structure.");
+    }
+    return parsed;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+      return [];
+    }
+    throw err;
+  }
 }
 
 export async function appendPublishLog(entry: PublishLogEntry): Promise<PublishLogEntry> {
