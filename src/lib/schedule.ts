@@ -21,7 +21,7 @@ export const VIRAL_IST_SCHEDULE: ViralIstScheduleEntry[] = [
     mode: "one_tap",
     rationale: "Morning college/commute LinkedIn peak (Tue–Thu strongest)",
     actionHint: "1-Tap Copy + Open Devengers Page",
-    targetUrl: "https://www.linkedin.com/company/devengers/",
+    targetUrl: "https://www.linkedin.com/company/officialdevengers/",
   },
   {
     channel: "linkedin_webhurry",
@@ -30,7 +30,7 @@ export const VIRAL_IST_SCHEDULE: ViralIstScheduleEntry[] = [
     mode: "one_tap",
     rationale: "Staggered 30m after Devengers to avoid cannibalizing reach",
     actionHint: "1-Tap Copy + Open Webhurry Page",
-    targetUrl: "https://www.linkedin.com/company/webhurry/",
+    targetUrl: "https://www.linkedin.com/company/officialwebhurry/",
   },
   {
     channel: "whatsapp_devengers",
@@ -67,10 +67,11 @@ export const VIRAL_IST_SCHEDULE: ViralIstScheduleEntry[] = [
   {
     channel: "x_personal",
     timeIst: "8:30 PM IST",
-    label: "X — Personal",
+    label: "X — @devkishannishad",
     mode: "one_tap",
     rationale: "Text + links ONLY (no carousel) during peak evening tech X hours",
     actionHint: "Text + Links Only",
+    targetUrl: "https://x.com/devkishannishad",
   },
 ];
 
@@ -92,10 +93,11 @@ export function getLinkedInCompanyUrl(brand: "devengers" | "webhurry"): string {
     brand === "devengers"
       ? process.env.NEXT_PUBLIC_LINKEDIN_DEVENGERS_ORG_ID
       : process.env.NEXT_PUBLIC_LINKEDIN_WEBHURRY_ORG_ID;
-  const slug = sanitizeLinkedInSlug(configured, brand);
+  const fallback = brand === "devengers" ? "officialdevengers" : "officialwebhurry";
+  const slug = sanitizeLinkedInSlug(configured, fallback);
   return (
     sanitizeExternalUrl(`https://www.linkedin.com/company/${slug}/`) ||
-    `https://www.linkedin.com/company/${brand}/`
+    `https://www.linkedin.com/company/${fallback}/`
   );
 }
 
