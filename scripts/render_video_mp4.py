@@ -26,6 +26,17 @@ SAFE_W = 852
 SAFE_TOP = 220
 
 THEMES = {
+    "vox-collage": {
+        "bg": (242, 236, 220),
+        "grid": (222, 214, 196),
+        "card": (255, 253, 247),
+        "border": (20, 20, 19),
+        "ink": (20, 20, 19),
+        "muted": (72, 68, 60),
+        "accent": (217, 72, 59),
+        "highlight": (217, 240, 90),
+        "chip_bg": (235, 242, 76),
+    },
     "cream": {
         "bg": (250, 248, 245),
         "grid": (235, 231, 224),
@@ -88,13 +99,14 @@ def draw_scene_png(
     project: dict,
     output_path: Path,
 ) -> None:
-    theme_name = project.get("theme", "cream")
-    p = THEMES.get(theme_name, THEMES["cream"])
+    theme_name = project.get("theme", "vox-collage")
+    p = THEMES.get(theme_name, THEMES["vox-collage"])
+    is_vox = theme_name == "vox-collage"
 
     img = Image.new("RGB", (WIDTH, HEIGHT), p["bg"])
     draw = ImageDraw.Draw(img)
 
-    # Subtle 48px grid
+    # Subtle 48px editorial grid
     for x in range(0, WIDTH + 1, 48):
         draw.line([(x, 0), (x, HEIGHT)], fill=p["grid"], width=1)
     for y in range(0, HEIGHT + 1, 48):
@@ -103,8 +115,17 @@ def draw_scene_png(
     font_mono_sm = load_font(22, bold=True)
     font_headline = load_font(58, bold=True)
     font_body = load_font(34, bold=False)
-    font_caption = load_font(36, bold=True)
+    font_caption = load_font(38, bold=True)
     font_chip = load_font(22, bold=True)
+    font_bg_word = load_font(180, bold=True)
+
+    # VOX Collage: giant bold background word behind the main card ("word behind the head" motion vibe)
+    if is_vox:
+        bg_word = str(scene.get("label", "DAILY")).upper().split()[0][:8]
+        bg_word_color = (224, 216, 198)
+        draw.text((SAFE_X - 18, 252), bg_word, fill=bg_word_color, font=font_bg_word)
+        # Highlighter block behind top-right corner
+        draw.rounded_rectangle([SAFE_X + SAFE_W - 140, 290, SAFE_X + SAFE_W + 24, 386], radius=12, fill=p.get("highlight", (217, 240, 90)))
 
     # Top progress bar
     seg_gap = 10
@@ -120,17 +141,27 @@ def draw_scene_png(
     handle = project.get("brandHandle", "@devengers.org")
     draw.text((SAFE_X + SAFE_W - 220, 260), handle, fill=p["muted"], font=font_mono_sm)
 
-    # Main kinetic card (y: 340..1160)
+    # Main kinetic card (y: 340..1160) with bold offset ink shadow in VOX Collage mode
     card_top = 340
     card_bottom = 1160
+    if is_vox:
+        draw.rounded_rectangle(
+            [SAFE_X + 12, card_top + 12, SAFE_X + SAFE_W + 12, card_bottom + 12],
+            radius=32,
+            fill=(20, 20, 19),
+        )
     draw.rounded_rectangle(
         [SAFE_X, card_top, SAFE_X + SAFE_W, card_bottom],
-        radius=36,
+        radius=36 if not is_vox else 32,
         fill=p["card"],
         outline=p["border"],
-        width=3,
+        width=4 if is_vox else 3,
     )
-    draw.rectangle([SAFE_X + 24, card_top, SAFE_X + SAFE_W - 24, card_top + 10], fill=p["accent"])
+    draw.rectangle([SAFE_X + 24, card_top, SAFE_X + SAFE_W - 24, card_top + 12], fill=p["accent"])
+    if is_vox:
+        # Masking tape strip centered on top edge
+        tape_x = SAFE_X + SAFE_W // 2 - 90
+        draw.rounded_rectangle([tape_x, card_top - 22, tape_x + 180, card_top + 18], radius=4, fill=(235, 228, 202), outline=(196, 188, 162), width=2)
 
     inner_x = SAFE_X + 56
     # Pill
@@ -196,7 +227,8 @@ def draw_scene_png(
 
 
 async def synthesize_scene_tts(text: str, voice: str, mp3_path: Path, vtt_path: Path) -> None:
-    communicate = edge_tts.Communicate(text=text, voice=voice)
+    # Fast, punchy, energetic cadence (+18% kills lazy AI pacing!)
+    communicate = edge_tts.Communicate(text=text, voice=voice, rate="+18%", pitch="+0Hz")
     submaker = edge_tts.SubMaker()
     with open(mp3_path, "wb") as audio_file:
         async for chunk in communicate.stream():
@@ -303,7 +335,8 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
             await synthesize_scene_tts(tts_text, voice, mp3_path, seg_vtt)
 
             audio_dur = ffprobe_duration(mp3_path)
-            target_dur = max(audio_dur + 0.35, float(scene.get("durationSeconds", 5)))
+            # Tight cut with minimal dead air so the video feels fast and human
+            target_dur = max(audio_dur + 0.14, 2.8)
 
             subprocess.run(
                 [

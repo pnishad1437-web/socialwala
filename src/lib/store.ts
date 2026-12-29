@@ -14,12 +14,14 @@ const REDIS_KEYS = {
   batches: "socialwala:batches",
   publishLog: "socialwala:publish_log",
   replyQueue: "socialwala:reply_queue",
+  videoQueue: "socialwala:video_queue",
 } as const;
 
 const DATA_DIR = path.join(process.cwd(), ".socialwala-data");
 const BATCHES_FILE = path.join(DATA_DIR, "batches.json");
 const PUBLISH_LOG_FILE = path.join(DATA_DIR, "publish-log.json");
 const REPLY_QUEUE_FILE = path.join(DATA_DIR, "reply-queue.json");
+const VIDEO_QUEUE_FILE = path.join(DATA_DIR, "video-queue.json");
 
 let cachedRedis: Redis | null | undefined;
 
@@ -203,4 +205,73 @@ export async function deleteReplyItem(id: string): Promise<boolean> {
   if (next.length === existing.length) return false;
   await saveReplyQueue(next);
   return true;
+}
+
+export interface AutoVideoRecord {
+  id: string;
+  date: string;
+  dayOffset: number;
+  title: string;
+  style: string;
+  status: "idle" | "generating" | "ready" | "downloaded";
+  runId?: number;
+  artifactId?: number;
+  runUrl?: string;
+  downloadedAt?: string;
+  updatedAt: string;
+}
+
+export interface AutoVideoQueue {
+  current: AutoVideoRecord | null;
+  next: AutoVideoRecord | null;
+  history: AutoVideoRecord[];
+}
+
+export async function readVideoQueue(): Promise<AutoVideoQueue> {
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const value = await redis.get<AutoVideoQueue>(REDIS_KEYS.videoQueue);
+      if (value && typeof value === "object") {
+        return {
+          current: value.current || null,
+          next: value.next || null,
+          history: Array.isArray(value.history) ? value.history : [],
+        };
+      }
+    } catch {
+      return { current: null, next: null, history: [] };
+    }
+  }
+
+  try {
+    await ensureDir();
+    const raw = await fs.readFile(VIDEO_QUEUE_FILE, "utf-8");
+    const parsed = JSON.parse(raw) as AutoVideoQueue;
+    return {
+      current: parsed?.current || null,
+      next: parsed?.next || null,
+      history: Array.isArray(parsed?.history) ? parsed.history : [],
+    };
+  } catch {
+    return { current: null, next: null, history: [] };
+  }
+}
+
+export async function saveVideoQueue(queue: AutoVideoQueue): Promise<AutoVideoQueue> {
+  const trimmed: AutoVideoQueue = {
+    current: queue.current,
+    next: queue.next,
+    history: queue.history.slice(0, 14),
+  };
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(REDIS_KEYS.videoQueue, trimmed);
+    return trimmed;
+  }
+  await ensureDir();
+  const tmpPath = `${VIDEO_QUEUE_FILE}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(trimmed, null, 2), "utf-8");
+  await fs.rename(tmpPath, VIDEO_QUEUE_FILE);
+  return trimmed;
 }

@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import CarouselStudio from "@/components/CarouselStudio";
 import ReplyQueue from "@/components/ReplyQueue";
-import VideoStudio from "@/components/VideoStudio";
+import SimpleVideoPage from "@/components/SimpleVideoPage";
 import { auditCopy } from "@/lib/humanizer";
 import { sanitizeExternalUrl } from "@/lib/url";
 import type {
@@ -316,98 +316,151 @@ export default function DashboardClient() {
     ? activeBatch.items.filter((i) => i.status === "approved" || i.status === "published").length
     : 0;
 
+  const navItems = [
+    ["today", "Approve Queue", "Today", Bell],
+    ["video", "Daily Video", "Video", Video],
+    ["carousel", "Carousel", "Carousel", ImageIcon],
+    ["replies", "Replies", "Replies", MessageSquareReply],
+    ["sources", "Live Sources", "Sources", Layers],
+    ["agents", "Agent Pipeline", "Agents", Bot],
+    ["settings", "Safety & Settings", "Safety", ShieldCheck],
+  ] as const;
+
+  const activeTitle = navItems.find(([id]) => id === tab)?.[1] || "Overview";
+
   return (
-    <div className="min-h-screen bg-[#0b0f19] text-slate-100 pb-24 md:pb-8">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#1f2a40] bg-[#0b0f19]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 text-slate-950 font-bold shadow-lg shadow-indigo-500/20">
+    <div className="min-h-screen bg-[#ECEEEB] text-[#141517] flex pb-20 md:pb-0">
+      {/* Desktop Dark Charcoal Sidebar (Flux / Nixtio style) */}
+      <aside className="hidden md:flex md:flex-col md:w-64 md:shrink-0 bg-[#141517] text-white p-4 sticky top-0 h-screen justify-between">
+        <div className="space-y-6">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5 px-2 pt-1">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#D9F05A] text-[#141517] font-black text-sm">
               S
             </div>
             <div>
-              <h1 className="text-base font-semibold leading-tight tracking-tight">Socialwala</h1>
-              <p className="text-[11px] text-slate-400">
-                Devengers &amp; Webhurry • Approve Mode
-              </p>
+              <h1 className="text-base font-bold leading-tight tracking-tight text-white">
+                socialwala
+              </h1>
+              <p className="text-[10px] text-white/45">Private Workspace</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleLock}
-              title="Lock app (Sign out)"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#2a3856] bg-[#111827] text-slate-300 hover:bg-[#1a2234] hover:text-white transition"
-            >
-              <Lock className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => handleGenerate(rotateOffset + 1)}
-              disabled={generating}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60 transition"
-            >
-              {generating ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
-              {generating ? "Running Agents..." : activeBatch ? "New Batch" : "Run Daily Agents"}
-            </button>
+          {/* Nav Links */}
+          <nav className="space-y-1">
+            {navItems.map(([id, label, , Icon]) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setTab(id)}
+                  className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-medium transition ${
+                    active
+                      ? "bg-white text-[#141517] shadow-sm"
+                      : "text-white/65 hover:text-white hover:bg-white/5"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4" />
+                    {label}
+                  </span>
+                  {id === "today" && pendingCount > 0 && (
+                    <span className="rounded-full bg-[#D9F05A] px-2 py-0.5 text-[11px] font-bold text-[#141517]">
+                      {pendingCount}
+                    </span>
+                  )}
+                  {id === "video" && (
+                    <span className="rounded-full bg-[#D9F05A] px-2 py-0.5 text-[10px] font-bold text-[#141517]">
+                      Auto
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Lime Highlight Card */}
+        <div className="rounded-[24px] bg-[#D9F05A] text-[#141517] p-4 space-y-2.5">
+          <div>
+            <p className="text-sm font-bold leading-tight">Auto Video Loop</p>
+            <p className="text-[11px] text-[#141517]/70 mt-0.5">
+              Fast VOX Collage MP4 ready every day.
+            </p>
           </div>
+          <button
+            onClick={() => setTab("video")}
+            className="w-full rounded-full bg-[#141517] py-2 text-xs font-semibold text-white hover:bg-[#23252a] transition"
+          >
+            Open Daily Video
+          </button>
         </div>
+      </aside>
 
-        {/* Desktop Tabs */}
-        <div className="hidden md:flex mx-auto max-w-6xl gap-1 px-4 pb-2">
-          {(
-            [
-              ["today", "Approve Queue", Bell],
-              ["replies", "Replies", MessageSquareReply],
-              ["carousel", "Carousel", ImageIcon],
-              ["video", "Video", Video],
-              ["sources", "Live Sources", Layers],
-              ["agents", "Agent Pipeline", Bot],
-              ["settings", "Safety & Settings", ShieldCheck],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                tab === id
-                  ? "bg-indigo-500/15 text-indigo-300 border border-indigo-500/30"
-                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-transparent"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {label}
-              {id === "today" && pendingCount > 0 && (
-                <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
-                  {pendingCount}
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Clean Light Top Header */}
+        <header className="sticky top-0 z-30 bg-[#ECEEEB]/90 backdrop-blur-md border-b border-black/5">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 md:px-6 py-3.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#141517] text-[#D9F05A] font-black text-sm">
+                S
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-lg md:text-2xl font-bold tracking-tight text-[#141517] truncate">
+                  {activeTitle}
+                </h2>
+                <p className="text-[11px] text-neutral-500 truncate">
+                  Devengers &amp; Webhurry • Approve Mode
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={handleLock}
+                title="Lock app (Sign out)"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white border border-black/10 text-[#141517] hover:bg-neutral-100 transition shadow-sm"
+              >
+                <Lock className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={() => handleGenerate(rotateOffset + 1)}
+                disabled={generating}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#141517] px-4 py-2 text-xs font-semibold text-white hover:bg-[#23252a] disabled:opacity-60 transition shadow-sm"
+              >
+                {generating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D9F05A]" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 text-[#D9F05A]" />
+                )}
+                <span className="hidden sm:inline">
+                  {generating ? "Running..." : activeBatch ? "New Batch" : "Run Agents"}
                 </span>
-              )}
-            </button>
-          ))}
-        </div>
-      </header>
+              </button>
+            </div>
+          </div>
+        </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-5 space-y-5">
-        {/* Status Summary Strip */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatCard
-            label="Pending Approval"
-            value={String(pendingCount)}
-            sub="1-tap queue"
-            accent="text-amber-300"
-          />
-          <StatCard
-            label="Approved / Live"
-            value={String(approvedCount)}
-            sub={activeBatch ? `${activeBatch.date}` : "No batch yet"}
-            accent="text-emerald-300"
-          />
-          <StatCard
-            label="Devengers Live"
-            value={sources ? `${sources.jobs.length}J / ${sources.featuredEvents.length + sources.events.length}E` : "—"}
+        <main className="mx-auto w-full max-w-6xl px-4 md:px-6 py-5 space-y-5">
+          {/* Status Summary Strip */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <StatCard
+              label="Pending Approval"
+              value={String(pendingCount)}
+              sub="1-tap queue"
+              accent="text-[#141517]"
+              badge={pendingCount > 0 ? "Needs tap" : undefined}
+            />
+            <StatCard
+              label="Approved / Live"
+              value={String(approvedCount)}
+              sub={activeBatch ? `${activeBatch.date}` : "No batch yet"}
+              accent="text-[#141517]"
+            />
+            <StatCard
+              label="Devengers Live"
+              value={sources ? `${sources.jobs.length}J / ${sources.featuredEvents.length + sources.events.length}E` : "—"}
             sub="devengers.org API"
             accent="text-cyan-300"
           />
@@ -807,25 +860,7 @@ export default function DashboardClient() {
             />
           )
         ) : tab === "video" ? (
-          !activeBatch ? (
-            <div className="rounded-2xl border border-dashed border-[#2a3856] bg-[#111827]/70 p-8 text-center">
-              <Video className="mx-auto h-8 w-8 text-indigo-400 mb-3" />
-              <h2 className="text-lg font-semibold">No video project yet</h2>
-              <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-400">
-                Run your daily agents first to load live Devengers &amp; Webhurry data into the 9:16 Video Studio.
-              </p>
-              <button
-                onClick={() => handleGenerate(0)}
-                disabled={generating}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 transition"
-              >
-                {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                Generate Today&apos;s Content
-              </button>
-            </div>
-          ) : (
-            <VideoStudio batch={activeBatch} onNotify={showToast} />
-          )
+          <SimpleVideoPage onNotify={showToast} />
         ) : tab === "sources" ? (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -1130,15 +1165,16 @@ export default function DashboardClient() {
           </div>
         )}
       </main>
+      </div>
 
-      {/* Mobile Bottom Nav */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 flex md:hidden items-center justify-around border-t border-[#1f2a40] bg-[#0b0f19]/95 backdrop-blur-md py-2">
+      {/* Mobile Dark Floating Bottom Nav */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 flex md:hidden items-center justify-around bg-[#141517] border-t border-white/10 py-2 px-1">
         {(
           [
             ["today", "Today", Bell],
-            ["replies", "Replies", MessageSquareReply],
-            ["carousel", "Carousel", ImageIcon],
             ["video", "Video", Video],
+            ["carousel", "Carousel", ImageIcon],
+            ["replies", "Replies", MessageSquareReply],
             ["sources", "Sources", Layers],
             ["settings", "Safety", ShieldCheck],
           ] as const
@@ -1146,11 +1182,11 @@ export default function DashboardClient() {
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-medium ${
-              tab === id ? "text-indigo-300" : "text-slate-500"
+            className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-[10px] font-medium transition ${
+              tab === id ? "bg-white text-[#141517]" : "text-white/55"
             }`}
           >
-            <Icon className="h-5 w-5" />
+            <Icon className="h-4 w-4" />
             {label}
           </button>
         ))}
@@ -1158,7 +1194,7 @@ export default function DashboardClient() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full border border-indigo-500/30 bg-[#161e30] px-4 py-2 text-xs font-medium text-white shadow-xl">
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[#141517] border border-white/15 px-4 py-2 text-xs font-medium text-white shadow-xl">
           {toast}
         </div>
       )}
@@ -1171,17 +1207,26 @@ function StatCard({
   value,
   sub,
   accent,
+  badge,
 }: {
   label: string;
   value: string;
   sub: string;
   accent: string;
+  badge?: string;
 }) {
   return (
-    <div className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-3.5">
-      <p className="text-[11px] text-slate-400">{label}</p>
-      <p className={`mt-1 text-xl font-bold tracking-tight ${accent}`}>{value}</p>
-      <p className="mt-0.5 text-[10px] text-slate-500">{sub}</p>
+    <div className="rounded-[24px] border border-black/5 bg-white p-4 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] font-medium text-neutral-500">{label}</p>
+        {badge && (
+          <span className="rounded-full bg-[#D9F05A] px-2 py-0.5 text-[10px] font-bold text-[#141517]">
+            {badge}
+          </span>
+        )}
+      </div>
+      <p className={`mt-1.5 text-2xl font-bold tracking-tight ${accent}`}>{value}</p>
+      <p className="mt-0.5 text-[10px] text-neutral-400">{sub}</p>
     </div>
   );
 }
