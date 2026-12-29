@@ -40,6 +40,9 @@ PART_PALETTES = [
 
 
 def load_font(size: int, style: str = "bold") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    display_font = ASSETS_DIR / "fonts" / "Anton-Regular.ttf"
+    if style == "display" and display_font.exists():
+        return ImageFont.truetype(str(display_font), size=size)
     if style == "mono":
         candidates = [
             "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
@@ -132,24 +135,43 @@ def draw_suspense_frame(rank: int, category: str, teaser: str, pal: dict) -> Ima
     img = Image.new("RGB", (WIDTH, HEIGHT), pal["bg"])
     draw = ImageDraw.Draw(img)
 
-    f_num = load_font(310, "bold")
-    f_cat = load_font(40, "mono")
-    f_tease = load_font(48, "bold")
+    f_num = load_font(440, "display")
+    f_cat = load_font(38, "mono")
+    f_tease = load_font(46, "bold")
 
-    num_str = f"#{rank:02d}"
-    nw, nh = text_size(draw, num_str, f_num)
-    draw.text(((WIDTH - nw) // 2, 560), num_str, fill=pal["accent"], font=f_num)
+    # Tall premium display number with NO '#' symbol
+    num_str = f"{rank:02d}"
+    nb0 = draw.textbbox((0, 0), num_str, font=f_num)
+    nw = nb0[2] - nb0[0]
+    nh = nb0[3] - nb0[1]
+    nx = (WIDTH - nw) // 2 - nb0[0]
+    ny = 490 - nb0[1]
+    draw.text((nx, ny), num_str, fill=pal["accent"], font=f_num)
+
+    # Measure exact rendered bottom pixel so text NEVER overlaps the number
+    exact_bottom = 490 + nh
 
     cat_str = category.upper()[:22]
-    cw, _ = text_size(draw, cat_str, f_cat)
-    draw.text(((WIDTH - cw) // 2, 560 + nh + 50), cat_str, fill=pal["ink"], font=f_cat)
+    cb0 = draw.textbbox((0, 0), cat_str, font=f_cat)
+    cw = cb0[2] - cb0[0]
+    ch = cb0[3] - cb0[1]
+    cat_y = exact_bottom + 76
+    # Subtle pill frame behind category
+    pad_x, pad_y = 34, 14
+    draw.rounded_rectangle(
+        [(WIDTH - cw) // 2 - pad_x, cat_y - pad_y, (WIDTH + cw) // 2 + pad_x, cat_y + ch + pad_y],
+        radius=999,
+        outline=pal["ink"],
+        width=3,
+    )
+    draw.text(((WIDTH - cw) // 2 - cb0[0], cat_y - cb0[1]), cat_str, fill=pal["ink"], font=f_cat)
 
-    t_lines = textwrap.wrap(teaser, width=24)[:2]
-    ty = 560 + nh + 140
+    t_lines = textwrap.wrap(teaser, width=22)[:2]
+    ty = cat_y + ch + 74
     for ln in t_lines:
         tw, _ = text_size(draw, ln, f_tease)
         draw.text(((WIDTH - tw) // 2, ty), ln, fill=pal["ink"], font=f_tease)
-        ty += 64
+        ty += 66
 
     return img
 
@@ -180,7 +202,7 @@ def draw_detail_typed_frame(
     f_url = load_font(30, "mono")
 
     draw.rounded_rectangle([72, 236, 390, 300], radius=32, fill=pal["bg"])
-    cat_label = f"#{rank:02d}  {str(item.get('category', 'DROP')).upper()[:12]}"
+    cat_label = f"{rank:02d}  {str(item.get('category', 'DROP')).upper()[:12]}"
     draw.text((100, 251), cat_label, fill=pal["ink"], font=f_badge)
 
     # Title typewriter reveal (0%..65% of progress)
