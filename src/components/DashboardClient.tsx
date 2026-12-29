@@ -21,6 +21,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Video,
   X,
 } from "lucide-react";
@@ -55,19 +56,19 @@ type TabId = "today" | "replies" | "carousel" | "video" | "sources" | "agents" |
 const STATUS_BADGE: Record<ApprovalStatus, { label: string; cls: string }> = {
   pending_approval: {
     label: "Needs Approval",
-    cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    cls: "bg-amber-100 text-amber-800 border-amber-200",
   },
   approved: {
     label: "Approved",
-    cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+    cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
   },
   published: {
     label: "Published",
-    cls: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+    cls: "bg-indigo-100 text-indigo-800 border-indigo-200",
   },
   rejected: {
     label: "Skipped",
-    cls: "bg-slate-700/40 text-slate-400 border-slate-600/40",
+    cls: "bg-neutral-100 text-neutral-600 border-neutral-200",
   },
 };
 
@@ -75,7 +76,7 @@ const SAFETY_BADGE: Record<string, string> = {
   official_api: "Official API (Safe)",
   one_tap_share: "1-Tap Share (Zero Ban Risk)",
   phase_2_carousel: "Carousel Studio Ready",
-  phase_4_video: "Video Script Ready (Phase 4 Render)",
+  phase_4_video: "Video Script Ready",
 };
 
 export default function DashboardClient() {
@@ -104,6 +105,7 @@ export default function DashboardClient() {
     { id: string; date: string; channel: string; decision: string; reason: string }[]
   >([]);
   const [bossSaving, setBossSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [showFullDetails, setShowFullDetails] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [publishingItemId, setPublishingItemId] = useState<string | null>(null);
@@ -515,6 +517,43 @@ export default function DashboardClient() {
     window.location.href = "/login";
   };
 
+  const handleResetData = async () => {
+    const confirmed = window.confirm(
+      "Clear all test batches, publish logs, and boss logs for a fresh start?"
+    );
+    if (!confirmed) return;
+
+    setResetting(true);
+    try {
+      const res = await fetch("/api/reset", { method: "POST" });
+      if (!res.ok) throw new Error("Reset failed");
+
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith("socialwala_notified_")) {
+            keysToRemove.push(key);
+          }
+        }
+        keysToRemove.forEach((key) => localStorage.removeItem(key));
+      } catch {
+        // ignore storage errors
+      }
+
+      setActiveBatch(null);
+      setBatches([]);
+      setBossLog([]);
+      setPublishFeedback({});
+      await Promise.all([fetchBatches(), fetchBoss(), fetchConnections()]);
+      showToast("Fresh start ready! Next auto-run: 11:59 PM IST.", 4000);
+    } catch {
+      showToast("Could not clear test data. Try again.");
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const pendingCount = activeBatch
     ? activeBatch.items.filter((i) => i.status === "pending_approval").length
     : 0;
@@ -624,22 +663,29 @@ export default function DashboardClient() {
 
             <div className="flex items-center gap-2 shrink-0">
               <button
+                type="button"
                 onClick={handleLock}
                 title="Lock app (Sign out)"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white border border-black/10 text-[#141517] hover:bg-neutral-100 transition shadow-sm"
+                aria-label="Lock workspace"
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-white border border-black/10 text-[#141517] hover:bg-neutral-100 transition shadow-sm"
               >
-                <Lock className="h-3.5 w-3.5" />
+                <Lock className="h-4 w-4" />
               </button>
               <button
+                type="button"
                 onClick={() => handleGenerate(rotateOffset + 1)}
                 disabled={generating}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#141517] px-4 py-2 text-xs font-semibold text-white hover:bg-[#23252a] disabled:opacity-60 transition shadow-sm"
+                aria-label="Generate new batch"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#141517] px-3.5 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-[#23252a] disabled:opacity-60 transition shadow-sm"
               >
                 {generating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D9F05A]" />
                 ) : (
                   <Sparkles className="h-3.5 w-3.5 text-[#D9F05A]" />
                 )}
+                <span className="sm:hidden">
+                  {generating ? "..." : "New"}
+                </span>
                 <span className="hidden sm:inline">
                   {generating ? "Running..." : activeBatch ? "New Batch" : "Run Agents"}
                 </span>
@@ -649,57 +695,58 @@ export default function DashboardClient() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl overflow-x-hidden px-4 md:px-6 py-5 space-y-5">
-          {/* Status Summary Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatCard
-              label="Pending Approval"
-              value={String(pendingCount)}
-              sub="1-tap queue"
-              accent="text-[#141517]"
-              badge={pendingCount > 0 ? "Needs tap" : undefined}
-            />
-            <StatCard
-              label="Approved / Live"
-              value={String(approvedCount)}
-              sub={activeBatch ? `${activeBatch.date}` : "No batch yet"}
-              accent="text-[#141517]"
-            />
-            <StatCard
-              label="Devengers Live"
-              value={sources ? `${sources.jobs.length}J / ${sources.featuredEvents.length + sources.events.length}E` : "—"}
-            sub="devengers.org API"
-            accent="text-cyan-300"
-          />
-          <StatCard
-            label="Webhurry Tools"
-            value={sources ? String(sources.webhurryTools.length) : "—"}
-            sub="webhurry.com sitemap"
-            accent="text-indigo-300"
-          />
-        </div>
+          {/* Status Summary Strip (hidden on Today tab so DailyQuestBoard sits above the fold) */}
+          {(tab === "sources" || tab === "agents" || tab === "settings") && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <StatCard
+                label="Pending Approval"
+                value={String(pendingCount)}
+                sub="1-tap queue"
+                accent="text-[#141517]"
+                badge={pendingCount > 0 ? "Needs tap" : undefined}
+              />
+              <StatCard
+                label="Approved / Live"
+                value={String(approvedCount)}
+                sub={activeBatch ? `${activeBatch.date}` : "No batch yet"}
+                accent="text-[#141517]"
+              />
+              <StatCard
+                label="Devengers Live"
+                value={sources ? `${sources.jobs.length}J / ${sources.featuredEvents.length + sources.events.length}E` : "—"}
+                sub="devengers.org API"
+                accent="text-cyan-700"
+              />
+              <StatCard
+                label="Webhurry Tools"
+                value={sources ? String(sources.webhurryTools.length) : "—"}
+                sub="webhurry.com sitemap"
+                accent="text-indigo-700"
+              />
+            </div>
+          )}
 
         {loading ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-[#1f2a40] bg-[#111827] py-16 text-slate-400">
-            <Loader2 className="h-6 w-6 animate-spin mb-2 text-indigo-400" />
-            <p className="text-sm">Loading Socialwala command center...</p>
+          <div className="flex flex-col items-center justify-center rounded-3xl border border-black/5 bg-white py-16 text-neutral-500 shadow-sm">
+            <Loader2 className="h-6 w-6 animate-spin mb-2 text-[#141517]" />
+            <p className="text-sm font-medium">Loading Socialwala...</p>
           </div>
         ) : tab === "today" ? (
           !activeBatch ? (
-            <div className="rounded-2xl border border-dashed border-[#2a3856] bg-[#111827]/70 p-8 text-center">
-              <Sparkles className="mx-auto h-8 w-8 text-indigo-400 mb-3" />
-              <h2 className="text-lg font-semibold">No daily batch generated yet</h2>
-              <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-400">
-                Tap <strong>Run Daily Agents</strong> to fetch live jobs &amp; events from{" "}
-                <span className="text-cyan-300">devengers.org</span>, pick a daily tool from{" "}
-                <span className="text-indigo-300">webhurry.com</span>, and run your 3-agent viral
-                pipeline for all 7 channel outputs.
+            <div className="rounded-3xl border border-dashed border-black/15 bg-white p-8 text-center shadow-sm">
+              <Sparkles className="mx-auto h-8 w-8 text-[#141517] mb-3" />
+              <h2 className="text-lg font-bold text-[#141517]">No daily batch generated yet</h2>
+              <p className="mx-auto mt-1.5 max-w-md text-sm text-neutral-600">
+                Tap <strong>Generate Today&apos;s Content</strong> to fetch live jobs &amp; events from{" "}
+                <span className="font-semibold text-cyan-700">devengers.org</span> and pick a daily tool from{" "}
+                <span className="font-semibold text-indigo-700">webhurry.com</span>.
               </p>
               <button
                 onClick={() => handleGenerate(0)}
                 disabled={generating}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 transition"
+                className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#141517] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#23252a] transition"
               >
-                {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {generating ? <Loader2 className="h-4 w-4 animate-spin text-[#D9F05A]" /> : <Sparkles className="h-4 w-4 text-[#D9F05A]" />}
                 Generate Today&apos;s Content
               </button>
             </div>
@@ -782,20 +829,20 @@ export default function DashboardClient() {
               </section>
 
               {/* Batch Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#1f2a40] bg-[#111827] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl border border-black/5 bg-white p-4 shadow-sm">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold">Daily Batch • {activeBatch.date}</span>
-                    <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-300">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-[#141517]">Daily Batch • {activeBatch.date}</span>
+                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-700">
                       {activeBatch.engine === "gemini" ? "Gemini AI" : "Live Data Engine"}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Devengers: <span className="text-slate-200">{activeBatch.selectedDevengersFeature.name}</span> •
-                    Webhurry: <span className="text-slate-200">{activeBatch.selectedWebhurryTool.name}</span>
+                  <p className="mt-1 text-xs text-neutral-600">
+                    Devengers: <span className="font-semibold text-[#141517]">{activeBatch.selectedDevengersFeature.name}</span> •
+                    Webhurry: <span className="font-semibold text-[#141517]">{activeBatch.selectedWebhurryTool.name}</span>
                   </p>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-slate-400">
+                <div className="flex items-center gap-2 text-xs text-neutral-500">
                   <span>{batches.length} saved batch{batches.length === 1 ? "" : "es"}</span>
                 </div>
               </div>
@@ -813,21 +860,21 @@ export default function DashboardClient() {
                   return (
                     <article
                       key={item.id}
-                      className="flex flex-col rounded-2xl border border-[#1f2a40] bg-[#111827] p-4 space-y-3"
+                      className="flex flex-col rounded-3xl border border-black/5 bg-white p-4 sm:p-5 space-y-3 shadow-sm"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
                                 item.brand === "devengers"
-                                  ? "bg-cyan-500/15 text-cyan-300"
-                                  : "bg-indigo-500/15 text-indigo-300"
+                                  ? "bg-cyan-100 text-cyan-800"
+                                  : "bg-indigo-100 text-indigo-800"
                               }`}
                             >
                               {item.brand}
                             </span>
-                            <span className="rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 uppercase">
+                            <span className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-700 uppercase">
                               {SCHEDULE_BY_CHANNEL[item.channel]?.timeIst || item.scheduleSlot}
                             </span>
                             <span
@@ -838,8 +885,8 @@ export default function DashboardClient() {
                               }
                               className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
                                 copyAudit.clean
-                                  ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
-                                  : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : "border-amber-200 bg-amber-50 text-amber-800"
                               }`}
                             >
                               {copyAudit.clean ? (
@@ -849,29 +896,29 @@ export default function DashboardClient() {
                               )}
                               {copyAudit.clean ? "Human" : `${copyAudit.flagged.length} flag`}
                             </span>
-                            <span className="text-[10px] text-slate-500">
+                            <span className="text-[10px] text-neutral-500">
                               {SAFETY_BADGE[item.safetyMode]}
                             </span>
                           </div>
-                          <h3 className="mt-1.5 text-sm font-semibold text-white">{item.label}</h3>
-                          <p className="text-xs text-slate-400">{item.title}</p>
+                          <h3 className="mt-1.5 text-sm font-bold text-[#141517]">{item.label}</h3>
+                          <p className="text-xs text-neutral-600">{item.title}</p>
                         </div>
                         <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusMeta.cls}`}
+                          className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${statusMeta.cls}`}
                         >
                           {statusMeta.label}
                         </span>
                       </div>
 
                       {item.reusesCarouselFrom && (
-                        <div className="flex items-center justify-between gap-2 rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-2.5 py-1.5 text-[11px] text-cyan-200">
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-2 text-[11px] text-cyan-900">
                           <span>
                             Reuses carousel from <strong>{item.reusesCarouselFrom.replace("_", " ")}</strong>
                           </span>
                           <button
                             type="button"
                             onClick={() => openInStudio(item.brand)}
-                            className="shrink-0 font-semibold text-cyan-300 hover:underline"
+                            className="shrink-0 font-semibold text-cyan-800 hover:underline"
                           >
                             Open in Studio →
                           </button>
@@ -885,12 +932,12 @@ export default function DashboardClient() {
                             value={editDraft}
                             onChange={(e) => setEditDraft(e.target.value)}
                             rows={8}
-                            className="w-full rounded-xl border border-indigo-500/40 bg-[#0b0f19] p-3 text-xs leading-relaxed text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                            className="w-full rounded-2xl border border-indigo-300 bg-[#F5F6F4] p-3 text-xs leading-relaxed text-[#141517] focus:border-[#141517] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#D9F05A]"
                           />
                           <div className="flex justify-end gap-2">
                             <button
                               onClick={() => setEditingItemId(null)}
-                              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                              className="min-h-[38px] rounded-xl border border-black/10 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100"
                             >
                               Cancel
                             </button>
@@ -899,14 +946,14 @@ export default function DashboardClient() {
                                 await handleUpdateItem(item.id, { content: editDraft });
                                 setEditingItemId(null);
                               }}
-                              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+                              className="min-h-[38px] rounded-xl bg-[#141517] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#23252a]"
                             >
                               Save Text
                             </button>
                           </div>
                         </div>
                       ) : (
-                        <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#1a2234] bg-[#0b0f19] p-3 text-xs leading-relaxed text-slate-200 font-sans">
+                        <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-black/5 bg-[#F5F6F4] p-3 text-xs leading-relaxed text-[#141517] font-sans">
                           {item.content}
                         </pre>
                       )}
@@ -914,22 +961,22 @@ export default function DashboardClient() {
                       {/* Carousel Slide Preview */}
                       {item.carouselSlides && item.carouselSlides.length > 0 && (
                         <div className="space-y-1.5">
-                          <p className="text-[11px] font-medium text-slate-400">
+                          <p className="text-[11px] font-semibold text-neutral-600">
                             Carousel Slides ({item.carouselSlides.length})
                           </p>
                           <div className="flex gap-2 overflow-x-auto pb-1">
                             {item.carouselSlides.map((s) => (
                               <div
                                 key={s.slideNumber}
-                                className="min-w-[180px] rounded-xl border border-[#243047] bg-[#161e30] p-2.5 shrink-0"
+                                className="min-w-[180px] rounded-2xl border border-black/5 bg-[#F5F6F4] p-3 shrink-0"
                               >
-                                <span className="text-[10px] font-semibold text-indigo-300">
+                                <span className="text-[10px] font-bold text-indigo-700">
                                   Slide {s.slideNumber}
                                 </span>
-                                <p className="mt-0.5 text-xs font-semibold text-white line-clamp-2">
+                                <p className="mt-0.5 text-xs font-semibold text-[#141517] line-clamp-2">
                                   {s.headline}
                                 </p>
-                                <p className="mt-1 text-[10px] text-slate-400 line-clamp-3">
+                                <p className="mt-1 text-[10px] text-neutral-600 line-clamp-3">
                                   {s.body}
                                 </p>
                               </div>
@@ -940,15 +987,15 @@ export default function DashboardClient() {
 
                       {/* Video Script Preview */}
                       {item.videoScript && (
-                        <div className="rounded-xl border border-[#243047] bg-[#161e30] p-3 space-y-2">
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+                        <div className="rounded-2xl border border-black/5 bg-[#F5F6F4] p-3 space-y-2">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700">
                             <Video className="h-3.5 w-3.5" />
-                            Claude-Style 9:16 Script ({item.videoScript.durationSeconds}s)
+                            9:16 Video Script ({item.videoScript.durationSeconds}s)
                           </div>
                           <div className="space-y-1.5">
                             {item.videoScript.scenes.map((sc, i) => (
-                              <div key={i} className="text-[11px] text-slate-300">
-                                <span className="font-mono text-cyan-300">{sc.time}</span> —{" "}
+                              <div key={i} className="text-[11px] text-neutral-700">
+                                <span className="font-mono font-semibold text-cyan-700">{sc.time}</span> —{" "}
                                 {sc.voiceover}
                               </div>
                             ))}
@@ -957,12 +1004,12 @@ export default function DashboardClient() {
                       )}
 
                       {/* 3-Agent Notes */}
-                      <div className="rounded-lg bg-[#0e1422] px-2.5 py-2 text-[11px] text-slate-400 space-y-0.5">
+                      <div className="rounded-2xl bg-[#F5F6F4] px-3 py-2 text-[11px] text-neutral-600 space-y-0.5">
                         <p>
-                          <strong className="text-slate-300">Scout:</strong> {item.viralScoutNote}
+                          <strong className="text-[#141517]">Scout:</strong> {item.viralScoutNote}
                         </p>
                         <p>
-                          <strong className="text-slate-300">Adapter:</strong> {item.contextAdapterNote}
+                          <strong className="text-[#141517]">Adapter:</strong> {item.contextAdapterNote}
                         </p>
                       </div>
 
@@ -971,7 +1018,7 @@ export default function DashboardClient() {
                         {item.status !== "approved" && item.status !== "published" && (
                           <button
                             onClick={() => handleUpdateItem(item.id, { status: "approved" })}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 transition"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 transition"
                           >
                             <Check className="h-3.5 w-3.5" />
                             Approve
@@ -983,7 +1030,7 @@ export default function DashboardClient() {
                               type="button"
                               disabled={publishingItemId !== null}
                               onClick={() => handlePublish(item, false)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition"
                             >
                               {publishingItemId === `${item.id}:live` ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -996,7 +1043,7 @@ export default function DashboardClient() {
                               type="button"
                               disabled={publishingItemId !== null}
                               onClick={() => handlePublish(item, true)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50 transition"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-cyan-200 bg-cyan-50 px-2.5 py-1.5 text-xs font-semibold text-cyan-800 hover:bg-cyan-100 disabled:opacity-50 transition"
                             >
                               {publishingItemId === `${item.id}:dry` ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1010,7 +1057,7 @@ export default function DashboardClient() {
                         {item.status === "approved" && (
                           <button
                             onClick={() => handleUpdateItem(item.id, { status: "published" })}
-                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Mark Posted
@@ -1018,10 +1065,10 @@ export default function DashboardClient() {
                         )}
                         <button
                           onClick={() => handleCopy(item.id, item.content)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#2a3856] bg-[#161e30] px-2.5 py-1.5 text-xs text-slate-200 hover:bg-[#1e2940] transition"
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-black/10 bg-[#F5F6F4] px-3 py-1.5 text-xs font-medium text-[#141517] hover:bg-neutral-200 transition"
                         >
                           {copiedId === item.id ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
                           ) : (
                             <Copy className="h-3.5 w-3.5" />
                           )}
@@ -1039,7 +1086,7 @@ export default function DashboardClient() {
                                 5000
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 transition"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-cyan-200 bg-cyan-50 px-2.5 py-1.5 text-xs font-semibold text-cyan-800 hover:bg-cyan-100 transition"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             Copy &amp; Open Devengers
@@ -1057,7 +1104,7 @@ export default function DashboardClient() {
                                 5000
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 transition"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 transition"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             Copy &amp; Open Webhurry
@@ -1075,7 +1122,7 @@ export default function DashboardClient() {
                                 4000
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-500/40 bg-slate-700/30 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700/50 transition"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-black/15 bg-neutral-100 px-2.5 py-1.5 text-xs font-semibold text-[#141517] hover:bg-neutral-200 transition"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             Open X (Text + Links Only)
@@ -1093,7 +1140,7 @@ export default function DashboardClient() {
                                 3200
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition"
                           >
                             <MessageCircle className="h-3.5 w-3.5" />
                             Open WhatsApp (Text Only)
@@ -1104,7 +1151,7 @@ export default function DashboardClient() {
                             setEditingItemId(item.id);
                             setEditDraft(item.content);
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#2a3856] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800 transition"
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 transition"
                         >
                           <Pencil className="h-3 w-3" />
                           Edit
@@ -1113,7 +1160,7 @@ export default function DashboardClient() {
                           <button
                             type="button"
                             onClick={() => setTab("video")}
-                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20 transition"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 transition"
                           >
                             <Video className="h-3 w-3" />
                             Open in Video Studio
@@ -1123,7 +1170,7 @@ export default function DashboardClient() {
                           <button
                             type="button"
                             onClick={() => openInStudio(item.brand)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-cyan-200 bg-cyan-50 px-2.5 py-1.5 text-xs font-semibold text-cyan-800 hover:bg-cyan-100 transition"
                           >
                             <ImageIcon className="h-3 w-3" />
                             Open in Studio
@@ -1132,23 +1179,24 @@ export default function DashboardClient() {
                         {item.status !== "rejected" && (
                           <button
                             onClick={() => handleUpdateItem(item.id, { status: "rejected" })}
-                            className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-slate-500 hover:text-rose-300 transition"
+                            className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-xl text-neutral-400 hover:bg-rose-50 hover:text-rose-600 transition"
                             title="Skip this item"
+                            aria-label="Skip this item"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4" />
                           </button>
                         )}
                       </div>
                       {publishFeedback[item.id] && (
                         <div
-                          className={`rounded-lg border px-2.5 py-2 text-[11px] ${
+                          className={`rounded-xl border px-3 py-2 text-[11px] ${
                             publishFeedback[item.id].status === "published"
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                               : publishFeedback[item.id].status === "dry_run"
-                              ? "border-cyan-500/30 bg-cyan-500/10 text-cyan-200"
+                              ? "border-cyan-200 bg-cyan-50 text-cyan-800"
                               : publishFeedback[item.id].status === "not_configured"
-                              ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
-                              : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+                              ? "border-amber-200 bg-amber-50 text-amber-800"
+                              : "border-rose-200 bg-rose-50 text-rose-800"
                           }`}
                         >
                           <p className="font-medium">{publishFeedback[item.id].message}</p>
@@ -1393,10 +1441,10 @@ export default function DashboardClient() {
                         : "APPROVE MODE"}
                     </span>
                   </div>
-                  <p className="text-xs text-white/65 max-w-2xl">
-                    Monitors every daily run through 5 safety gates (Humanizer, verified HTTPS links,
-                    Day N tracker, rate caps &amp; 7-day duplicate lock). Personal LinkedIn is blocked
-                    (`403`) and WhatsApp Channel stays 1-tap manual forever.
+                  <p className="text-xs text-white/70 max-w-2xl">
+                    Monitors every daily run through 5 safety checks (natural writing, verified
+                    links, Day N tracker, rate caps &amp; duplicate lock). Personal LinkedIn is
+                    always blocked, and WhatsApp stays 1-tap manual.
                   </p>
                 </div>
 
@@ -1448,40 +1496,56 @@ export default function DashboardClient() {
               )}
             </section>
 
-            <section className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Bell className="h-4 w-4 text-amber-300" />
+            <section className="rounded-3xl border border-black/5 bg-white p-5 sm:p-6 space-y-4 shadow-sm">
+              <h2 className="text-sm font-bold text-[#141517] flex items-center gap-2">
+                <Bell className="h-4 w-4 text-amber-600" />
                 Approve Notification Mode
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-neutral-600">
                 Nothing publishes automatically without your tap. Enable browser/PWA notifications to
                 get pinged whenever a daily batch is ready.
               </p>
-              <button
-                onClick={enableNotifications}
-                className="rounded-xl bg-amber-500/20 border border-amber-500/30 px-4 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/30 transition"
-              >
-                Enable Push / Browser Notifications
-              </button>
-              <div className="pt-2 border-t border-[#1f2a40] text-xs space-y-1 text-slate-400">
-                <p>
-                  <strong className="text-slate-200">Gemini API Key:</strong>{" "}
-                  {geminiConfigured ? (
-                    <span className="text-emerald-300">Connected (AI mode active)</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={enableNotifications}
+                  className="inline-flex min-h-[42px] items-center rounded-2xl bg-[#141517] px-4 py-2 text-xs font-semibold text-white hover:bg-[#23252a] transition"
+                >
+                  Enable Push / Browser Notifications
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleResetData()}
+                  disabled={resetting}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60 transition"
+                >
+                  {resetting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <span className="text-amber-300">
-                      Not set — add GEMINI_API_KEY in .env.local (running live data template engine)
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  {resetting ? "Clearing..." : "Fresh Start (Clear Test Data)"}
+                </button>
+              </div>
+              <div className="pt-3 border-t border-black/5 text-xs space-y-1.5 text-neutral-600">
+                <p>
+                  <strong className="text-[#141517]">Gemini API Key:</strong>{" "}
+                  {geminiConfigured ? (
+                    <span className="font-medium text-emerald-700">Connected (AI mode active)</span>
+                  ) : (
+                    <span className="font-medium text-amber-700">
+                      Not set — add GEMINI_API_KEY in .env.local (running live data engine)
                     </span>
                   )}
                 </p>
                 <p>
-                  <strong className="text-slate-200">Storage Backend:</strong>{" "}
+                  <strong className="text-[#141517]">Storage Backend:</strong>{" "}
                   {storageBackend === "upstash_redis" ? (
-                    <span className="text-emerald-300">
+                    <span className="font-medium text-emerald-700">
                       Upstash Redis (Persistent across cold starts)
                     </span>
                   ) : (
-                    <span className="text-amber-300">
+                    <span className="font-medium text-amber-700">
                       Local JSON file (add UPSTASH_REDIS_REST_URL &amp; TOKEN on Vercel)
                     </span>
                   )}
@@ -1489,34 +1553,34 @@ export default function DashboardClient() {
               </div>
             </section>
 
-            <section className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-emerald-300" />
+            <section className="rounded-3xl border border-black/5 bg-white p-5 sm:p-6 space-y-3 shadow-sm">
+              <h2 className="text-sm font-bold text-[#141517] flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
                 Account Safety Matrix
               </h2>
-              <ul className="space-y-2 text-xs text-slate-300">
-                <li>✅ <strong>Devengers LinkedIn Page:</strong> Official API (org URN only)</li>
-                <li>✅ <strong>Webhurry LinkedIn Page:</strong> Official API (org URN only)</li>
-                <li>🚫 <strong>Personal LinkedIn:</strong> Blocked at API layer (403) — never connected</li>
-                <li>✅ <strong>WhatsApp Channel:</strong> 1-Tap Copy &amp; Open (zero ban risk)</li>
-                <li>✅ <strong>Devengers &amp; Webhurry IG:</strong> Official Graph API v21.0</li>
-                <li>✅ <strong>YouTube (Devengers):</strong> Daily Claude-style 9:16 video (Phase 4)</li>
-                <li>✅ <strong>Personal X:</strong> Official X API v2 + safe rate caps</li>
+              <ul className="space-y-2 text-xs text-neutral-700">
+                <li>✅ <strong className="text-[#141517]">Devengers LinkedIn Page:</strong> Official API (org URN only)</li>
+                <li>✅ <strong className="text-[#141517]">Webhurry LinkedIn Page:</strong> Official API (org URN only)</li>
+                <li>🚫 <strong className="text-[#141517]">Personal LinkedIn:</strong> Blocked at API layer — never connected</li>
+                <li>✅ <strong className="text-[#141517]">WhatsApp Channel:</strong> 1-Tap Copy &amp; Open (zero ban risk)</li>
+                <li>✅ <strong className="text-[#141517]">Devengers &amp; Webhurry IG:</strong> Official Graph API v21.0</li>
+                <li>✅ <strong className="text-[#141517]">YouTube (Devengers):</strong> Daily 9:16 video</li>
+                <li>✅ <strong className="text-[#141517]">Personal X:</strong> Official X API v2 + safe rate caps</li>
               </ul>
             </section>
 
-            <section className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-5 space-y-3 lg:col-span-2">
+            <section className="rounded-3xl border border-black/5 bg-white p-5 sm:p-6 space-y-3 lg:col-span-2 shadow-sm">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Send className="h-4 w-4 text-cyan-300" />
+                <h2 className="text-sm font-bold text-[#141517] flex items-center gap-2">
+                  <Send className="h-4 w-4 text-cyan-700" />
                   Channel Connections &amp; Safe Rate Limits
                 </h2>
                 <button
                   type="button"
                   onClick={fetchConnections}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#2a3856] bg-[#0b0f19] px-2.5 py-1 text-[11px] text-slate-300 hover:bg-[#1a2234]"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-black/10 bg-[#F5F6F4] px-3 py-1.5 text-xs font-medium text-[#141517] hover:bg-neutral-200 transition"
                 >
-                  <RefreshCw className="h-3 w-3" />
+                  <RefreshCw className="h-3.5 w-3.5" />
                   Refresh
                 </button>
               </div>
@@ -1524,31 +1588,31 @@ export default function DashboardClient() {
                 {connections.map((conn) => (
                   <div
                     key={conn.channel}
-                    className="rounded-xl border border-[#1f2a40] bg-[#0b0f19] p-3 space-y-1.5"
+                    className="rounded-2xl border border-black/5 bg-[#F5F6F4] p-3.5 space-y-1.5"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs font-semibold text-white">{conn.label}</p>
+                      <p className="text-xs font-bold text-[#141517]">{conn.label}</p>
                       <span
-                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                           conn.configured
-                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                            : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border-amber-200 bg-amber-50 text-amber-800"
                         }`}
                       >
                         {conn.configured ? "Ready" : "Env missing"}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-400">
-                      Cap: <strong className="text-slate-200">{conn.todayCount}/{conn.dailyCap}</strong> today ·
-                      Cooldown: <strong className="text-slate-200">{Math.round(conn.cooldownMinutes / 60 * 10) / 10}h</strong>
+                    <p className="text-[11px] text-neutral-600">
+                      Cap: <strong className="text-[#141517]">{conn.todayCount}/{conn.dailyCap}</strong> today ·
+                      Cooldown: <strong className="text-[#141517]">{Math.round(conn.cooldownMinutes / 60 * 10) / 10}h</strong>
                     </p>
                     {conn.missingEnv.length > 0 && (
-                      <p className="text-[10px] text-amber-300/90 break-all">
+                      <p className="text-[10px] text-amber-800 break-all">
                         Missing: {conn.missingEnv.join(", ")}
                       </p>
                     )}
                     {conn.nextAllowedAt && (
-                      <p className="text-[10px] text-slate-500">
+                      <p className="text-[10px] text-neutral-500">
                         Next allowed: {new Date(conn.nextAllowedAt).toLocaleString()}
                       </p>
                     )}
@@ -1556,29 +1620,29 @@ export default function DashboardClient() {
                 ))}
               </div>
               {publishLog.length > 0 && (
-                <div className="pt-2 border-t border-[#1f2a40] space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <div className="pt-3 border-t border-black/5 space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
                     Recent Publish / Preflight Log
                   </p>
                   <div className="max-h-40 overflow-y-auto space-y-1">
                     {publishLog.slice(0, 8).map((entry) => (
                       <div
                         key={entry.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0b0f19] px-2.5 py-1.5 text-[11px] text-slate-300"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F5F6F4] px-3 py-2 text-[11px] text-[#141517]"
                       >
-                        <span className="font-medium">{entry.channel}</span>
+                        <span className="font-semibold">{entry.channel}</span>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
                             entry.status === "published"
-                              ? "bg-emerald-500/15 text-emerald-300"
+                              ? "bg-emerald-100 text-emerald-800"
                               : entry.status === "dry_run"
-                              ? "bg-cyan-500/15 text-cyan-300"
-                              : "bg-rose-500/15 text-rose-300"
+                              ? "bg-cyan-100 text-cyan-800"
+                              : "bg-rose-100 text-rose-800"
                           }`}
                         >
                           {entry.status}
                         </span>
-                        <span className="text-[10px] text-slate-500">
+                        <span className="text-[10px] text-neutral-500">
                           {new Date(entry.createdAt).toLocaleString()}
                         </span>
                       </div>
@@ -1593,7 +1657,7 @@ export default function DashboardClient() {
       </div>
 
       {/* Mobile Dark Floating Bottom Nav */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 flex md:hidden items-center justify-around bg-[#141517] border-t border-white/10 py-2 px-1">
+      <nav className="fixed bottom-0 inset-x-0 z-30 flex md:hidden items-center justify-around bg-[#141517] border-t border-white/10 pt-1.5 px-1 pb-[env(safe-area-inset-bottom)]">
         {(
           [
             ["today", "Today", Bell],
@@ -1607,19 +1671,19 @@ export default function DashboardClient() {
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-[10px] font-medium transition ${
-              tab === id ? "bg-white text-[#141517]" : "text-white/55"
+            className={`flex min-h-[44px] flex-1 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium leading-none transition ${
+              tab === id ? "bg-white text-[#141517]" : "text-white/60"
             }`}
           >
-            <Icon className="h-4 w-4" />
-            {label}
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="truncate max-w-full">{label}</span>
           </button>
         ))}
       </nav>
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[#141517] border border-white/15 px-4 py-2 text-xs font-medium text-white shadow-xl">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100vw-2rem)] max-w-sm text-center rounded-2xl bg-[#141517] border border-white/15 px-4 py-2.5 text-xs font-medium text-white shadow-xl">
           {toast}
         </div>
       )}

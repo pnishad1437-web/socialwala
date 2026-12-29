@@ -35,30 +35,31 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#0b0f19] text-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-[#1f2a40] bg-[#111827] p-6 shadow-2xl space-y-5">
-        <div className="flex flex-col items-center text-center space-y-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300">
+    <main className="min-h-dvh bg-[#ECEEEB] text-[#141517] flex items-center justify-center p-4">
+      <div className="w-full max-w-sm rounded-3xl border border-black/5 bg-white p-6 sm:p-7 shadow-sm space-y-6">
+        <div className="flex flex-col items-center text-center space-y-2.5">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#141517] text-[#D9F05A] shadow-sm">
             <Lock className="h-5 w-5" />
           </div>
-          <h1 className="text-lg font-semibold tracking-tight">Private Workspace</h1>
-          <p className="text-xs text-slate-400">Owner access only.</p>
+          <div className="space-y-1">
+            <h1 className="text-xl font-bold tracking-tight text-[#141517]">socialwala</h1>
+            <p className="text-xs text-neutral-500">Private workspace · Owner access only</p>
+          </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter password"
             autoComplete="current-password"
-            autoFocus
             required
-            className="w-full rounded-xl border border-[#2a3856] bg-[#0b0f19] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            className="min-h-[48px] w-full rounded-2xl border border-black/10 bg-[#F5F6F4] px-4 py-3 text-sm text-[#141517] placeholder:text-neutral-400 focus:border-[#141517] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#D9F05A]"
           />
 
           {error && (
-            <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            <p className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
               {error}
             </p>
           )}
@@ -66,14 +67,14 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading || !password}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition"
+            className="min-h-[48px] w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#141517] px-4 py-3 text-sm font-bold text-white hover:bg-[#23252a] disabled:opacity-50 transition shadow-sm"
           >
             {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin text-[#D9F05A]" />
             ) : (
               <>
-                Unlock
-                <ArrowRight className="h-4 w-4" />
+                Unlock Workspace
+                <ArrowRight className="h-4 w-4 text-[#D9F05A]" />
               </>
             )}
           </button>

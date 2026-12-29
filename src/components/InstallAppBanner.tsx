@@ -95,7 +95,7 @@ export function InstallAppBanner() {
             <p className="text-xs font-medium text-[#3B5998]">
               {isIos && !deferredPrompt
                 ? "Add to Home Screen for 1-tap daily launch"
-                : "1-tap home screen app — always auto-updated, no APK hassle"}
+                : "Opens full-screen & always stays updated"}
             </p>
           </div>
         </div>
@@ -103,7 +103,7 @@ export function InstallAppBanner() {
           <button
             type="button"
             onClick={handleInstall}
-            className="min-h-[40px] rounded-xl border-2 border-b-4 border-[#1458B0] bg-[#1B74E4] px-4 py-1.5 text-xs font-extrabold text-white active:translate-y-[2px] active:border-b-2 transition-all"
+            className="min-h-[44px] rounded-xl border-2 border-b-4 border-[#1458B0] bg-[#1B74E4] px-4 py-2 text-xs font-extrabold text-white active:translate-y-[2px] active:border-b-2 transition-all"
           >
             {deferredPrompt ? "Install App" : "How to Install"}
           </button>
@@ -111,7 +111,7 @@ export function InstallAppBanner() {
             type="button"
             onClick={handleDismiss}
             aria-label="Dismiss install banner"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-sm font-bold text-[#3B5998] hover:bg-white/60"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-[#3B5998] hover:bg-white/60"
           >
             ✕
           </button>

@@ -95,7 +95,8 @@ export async function readBatches(): Promise<DailyBatch[]> {
 
 export async function saveBatch(batch: DailyBatch): Promise<DailyBatch> {
   const batches = await readBatches();
-  const next = [batch, ...batches.filter((b) => b.id !== batch.id)].slice(0, 30);
+  // Zero-storage policy: keep only the latest 3 daily batches (older ones auto-delete).
+  const next = [batch, ...batches.filter((b) => b.id !== batch.id)].slice(0, 3);
   await writeArray(REDIS_KEYS.batches, BATCHES_FILE, next);
   return batch;
 }
@@ -157,7 +158,13 @@ export async function readPublishLogStrict(): Promise<PublishLogEntry[]> {
 
 export async function appendPublishLog(entry: PublishLogEntry): Promise<PublishLogEntry> {
   const existing = await readPublishLog();
-  const next = [entry, ...existing].slice(0, 500);
+  // Zero-storage policy: auto-prune publish logs older than 7 days (keeps 7-day dedupe lock intact).
+  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const recent = existing.filter((e) => {
+    const ts = Date.parse(e.createdAt);
+    return Number.isFinite(ts) && ts >= sevenDaysAgoMs;
+  });
+  const next = [entry, ...recent].slice(0, 100);
   await writeArray(REDIS_KEYS.publishLog, PUBLISH_LOG_FILE, next);
   return entry;
 }
@@ -365,6 +372,19 @@ export async function readBossLog(): Promise<BossLogEntry[]> {
 export async function appendBossLog(entries: BossLogEntry[]): Promise<void> {
   if (entries.length === 0) return;
   const existing = await readBossLog();
-  const next = [...entries, ...existing].slice(0, 100);
+  // Zero-storage policy: keep only latest 30 surveillance entries.
+  const next = [...entries, ...existing].slice(0, 30);
   await writeArray(REDIS_KEYS.bossLog, BOSS_LOG_FILE, next);
+}
+
+/**
+ * Wipes test batches, publish logs, and boss surveillance logs
+ * so Socialwala starts completely clean from tonight (11:59 PM IST).
+ */
+export async function resetAllTestData(): Promise<void> {
+  await Promise.all([
+    writeArray(REDIS_KEYS.batches, BATCHES_FILE, []),
+    writeArray(REDIS_KEYS.publishLog, PUBLISH_LOG_FILE, []),
+    writeArray(REDIS_KEYS.bossLog, BOSS_LOG_FILE, []),
+  ]);
 }

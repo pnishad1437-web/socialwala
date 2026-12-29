@@ -354,7 +354,7 @@ export default function ReplyQueue({ onNotify }: { onNotify: (msg: string) => vo
               key={p}
               type="button"
               onClick={() => setPlatform(p)}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`min-h-[40px] rounded-lg border px-3 py-2 text-xs font-medium transition ${
                 platform === p
                   ? PLATFORM_META[p].badge
                   : "border-[#243047] bg-[#0b0f19] text-slate-400 hover:text-slate-200"
@@ -400,7 +400,7 @@ export default function ReplyQueue({ onNotify }: { onNotify: (msg: string) => vo
         />
 
         <div className="flex items-center justify-between gap-2">
-          <span className="hidden sm:inline text-[10px] text-slate-500">
+          <span className="hidden sm:block text-[10px] text-slate-500">
             Shortcuts: <kbd className="rounded bg-slate-800 px-1">1</kbd>/<kbd className="rounded bg-slate-800 px-1">2</kbd>/<kbd className="rounded bg-slate-800 px-1">3</kbd> copy ·{" "}
             <kbd className="rounded bg-slate-800 px-1">Enter</kbd> next ·{" "}
             <kbd className="rounded bg-slate-800 px-1">S</kbd> skip
@@ -488,7 +488,7 @@ export default function ReplyQueue({ onNotify }: { onNotify: (msg: string) => vo
                       {activeItem.status}
                     </span>
                     <span className="rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] text-indigo-300">
-                      {activeItem.engine === "gemini" ? "Gemini" : "Smart Fallback"}
+                      {activeItem.engine === "gemini" ? "Gemini" : "Draft"}
                     </span>
                     {activeItem.authorName && (
                       <span className="text-[11px] text-slate-400">by {activeItem.authorName}</span>
@@ -510,10 +510,11 @@ export default function ReplyQueue({ onNotify }: { onNotify: (msg: string) => vo
                   <button
                     type="button"
                     onClick={() => handleDelete(activeItem.id)}
-                    className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-300"
+                    aria-label="Delete mention"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-500/10 hover:text-rose-300 transition"
                     title="Delete mention"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>
@@ -546,7 +547,7 @@ export default function ReplyQueue({ onNotify }: { onNotify: (msg: string) => vo
                     type="button"
                     disabled={tweaking !== null}
                     onClick={() => handleTweak(activeItem, mode)}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#2a3856] bg-[#161e30] px-2.5 py-1 text-[11px] text-slate-200 hover:border-indigo-400/50 hover:bg-[#1e2940] disabled:opacity-50 transition"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#2a3856] bg-[#161e30] px-3 py-1.5 text-[11px] text-slate-200 hover:border-indigo-400/50 hover:bg-[#1e2940] disabled:opacity-50 transition"
                   >
                     {tweaking === mode ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -610,7 +611,7 @@ export default function ReplyQueue({ onNotify }: { onNotify: (msg: string) => vo
                         <button
                           type="button"
                           onClick={() => handleCopyDraft(activeItem, tone)}
-                          className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                             isCopied
                               ? "bg-emerald-600 text-white"
                               : "bg-indigo-600 text-white hover:bg-indigo-500"

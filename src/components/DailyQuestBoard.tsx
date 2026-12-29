@@ -157,7 +157,7 @@ export default function DailyQuestBoard({
           <button
             type="button"
             onClick={onEnableNotifications}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl border-2 border-b-4 px-3 py-1.5 text-xs font-extrabold transition-all active:translate-y-[2px] active:border-b-2 ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-2xl border-2 border-b-4 px-3.5 py-2 text-xs font-extrabold transition-all active:translate-y-[2px] active:border-b-2 ${
               notificationsEnabled
                 ? "border-[#46A302] bg-[#58CC02]/15 text-[#3B8800]"
                 : "border-[#D4D4D4] bg-white text-[#4B4B4B] hover:bg-[#F7F7F7]"
@@ -258,7 +258,7 @@ export default function DailyQuestBoard({
                     type="button"
                     disabled={disabled}
                     onClick={() => handleOpenAgain(quest, item)}
-                    className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-bold text-[#3B8800] hover:bg-[#58CC02]/15 active:translate-y-[1px] transition disabled:opacity-50"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-[#3B8800] hover:bg-[#58CC02]/15 active:translate-y-[1px] transition disabled:opacity-50"
                   >
                     <RotateCcw className="h-3 w-3" />
                     Open again
@@ -285,7 +285,7 @@ export default function DailyQuestBoard({
         <button
           type="button"
           onClick={() => setAutopilotOpen((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 text-left"
+          className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
         >
           <span className="flex items-center gap-2 min-w-0">
             <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -322,7 +322,7 @@ export default function DailyQuestBoard({
         <button
           type="button"
           onClick={onToggleFullDetails}
-          className="inline-flex items-center gap-1.5 rounded-full border-2 border-b-4 border-[#D4D4D4] bg-white px-4 py-2 text-xs font-extrabold text-[#4B4B4B] hover:bg-[#F7F7F7] active:translate-y-[2px] active:border-b-2 transition-all"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 border-b-4 border-[#D4D4D4] bg-white px-5 py-2.5 text-xs font-extrabold text-[#4B4B4B] hover:bg-[#F7F7F7] active:translate-y-[2px] active:border-b-2 transition-all"
         >
           {showFullDetails ? (
             <>

@@ -52,7 +52,7 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
         onNotify("Today's video is ready to download!");
         if ("Notification" in window && Notification.permission === "granted") {
           new Notification("Socialwala: Daily Video Ready", {
-            body: data.queue.current?.title || "Tap to download your VOX Collage MP4.",
+            body: data.queue.current?.title || "Tap to download today's daily reel.",
           });
         }
       }
@@ -190,7 +190,7 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
               </h2>
               <p className="text-sm text-white/65 max-w-lg">
                 {current?.title ||
-                  "3-part suspense countdown (Internship, Job & Hackathon) with live typewriter details, corner cutout stickers & keyboard/whoosh/pop SFX."}
+                  "Daily short-form reel with live details, cutout stickers & crisp SFX."}
               </p>
             </div>
 
@@ -275,8 +275,8 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
             </div>
             <h3 className="text-lg font-semibold tracking-tight">Automatic Daily Loop</h3>
             <p className="text-xs leading-relaxed text-[#141517]/75">
-              Download today&apos;s video → Socialwala automatically starts rendering tomorrow&apos;s
-              fast VOX Collage MP4 → you get notified when it&apos;s ready.
+              Download today&apos;s video → Socialwala automatically queues tomorrow&apos;s
+              reel → you get pinged when it&apos;s ready.
             </p>
           </div>
 
@@ -294,16 +294,17 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section className="lg:col-span-4 rounded-[24px] bg-white border border-black/5 p-5 space-y-2 shadow-sm">
           <p className="text-xs font-medium text-neutral-500">Active Auto Style</p>
-          <p className="text-lg font-semibold text-[#141517]">3-Part Typewriter Reel</p>
+          <p className="text-lg font-semibold text-[#141517]">Daily Typewriter Reel</p>
           <p className="text-xs text-neutral-500">
-            #1 → #2 → #3 Suspense + Typewriter details · Direct apply links · Cutout stickers + key/pop/whoosh SFX
+            Fresh jobs &amp; events · Direct apply links · Cutout stickers &amp; SFX
           </p>
           <div className="pt-2 border-t border-neutral-100">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[11px] font-semibold text-[#141517]">Caption Links (Chrome Ready)</span>
               <button
+                type="button"
                 onClick={handleCopyCaption}
-                className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                className="inline-flex min-h-[40px] items-center rounded-lg px-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
               >
                 {copiedCaption ? "Copied" : "Copy"}
               </button>

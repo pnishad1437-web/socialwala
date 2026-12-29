@@ -101,7 +101,7 @@ jobs:
           path: |
             out/socialwala-short.mp4
             out/captions.vtt
-          retention-days: 14
+          retention-days: 1
 
       - name: Upload Short to YouTube (free YouTube Data API v3)
         env:
@@ -115,3 +115,9 @@ jobs:
             --video out/socialwala-short.mp4 \
             --scenes out/scenes.json \
             --privacy "$PRIVACY"
+
+      - name: Clean up temporary video files (zero-storage policy)
+        if: always()
+        run: |
+          rm -rf out/socialwala-short.mp4 out/captions.vtt out/scenes.json out/*.wav out/*.mp3 out/*.png 2>/dev/null || true
+          echo "Temporary video files deleted."
