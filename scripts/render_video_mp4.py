@@ -296,18 +296,25 @@ def generate_sfx_wavs(tmp_dir: Path) -> dict[str, Path]:
         )
         sfx[name] = p
 
-    # Mechanical keyboard click (crisp short tick)
-    make("key", "anoisesrc=color=white:amplitude=0.55:sample_rate=44100:duration=0.032",
-         "highpass=f=2400,afade=t=out:st=0.004:d=0.028,volume=0.38")
-    # Whoosh sweep
-    make("whoosh", "anoisesrc=color=pink:amplitude=0.75:sample_rate=44100:duration=0.26",
-         "bandpass=f=1500:width_type=h:w=900,afade=t=in:st=0:d=0.05,afade=t=out:st=0.07:d=0.19,volume=0.45")
-    # Pop-up blip
-    make("pop", "aevalsrc=exprs='0.55*sin(2*PI*(340+960*t)*t)*exp(-22*t)':s=44100:d=0.14", "volume=0.62")
-    # Sub-hit bass drop
-    make("hit", "aevalsrc=exprs='0.78*sin(2*PI*(128*exp(-6*t))*t)*exp(-5.2*t)':s=44100:d=0.42", "lowpass=f=240,volume=0.72")
-    # Bright chime ding
-    make("ding", "aevalsrc=exprs='0.35*(sin(2*PI*1046.5*t)+0.5*sin(2*PI*1567.98*t))*exp(-8*t)':s=44100:d=0.36", "volume=0.52")
+    # 1. Three pitch-varied mechanical keyboard tactile clacks (Cherry MX style, natural non-robotic typing)
+    make("key_low", "anoisesrc=color=white:amplitude=0.7:sample_rate=44100:duration=0.042",
+         "bandpass=f=1850:width_type=h:w=1100,afade=t=in:st=0:d=0.002,afade=t=out:st=0.006:d=0.036,volume=0.34")
+    make("key_mid", "anoisesrc=color=white:amplitude=0.7:sample_rate=44100:duration=0.038",
+         "bandpass=f=2450:width_type=h:w=1250,afade=t=in:st=0:d=0.002,afade=t=out:st=0.005:d=0.033,volume=0.32")
+    make("key_hi", "anoisesrc=color=white:amplitude=0.65:sample_rate=44100:duration=0.034",
+         "bandpass=f=3100:width_type=h:w=1400,afade=t=in:st=0:d=0.002,afade=t=out:st=0.004:d=0.030,volume=0.30")
+    # 2. Screen-change sliding swoosh (smooth air-slide Doppler feel for card transitions)
+    make("slide", "anoisesrc=color=pink:amplitude=0.9:sample_rate=44100:duration=0.34",
+         "bandpass=f=950:width_type=h:w=700,afade=t=in:st=0:d=0.08,afade=t=out:st=0.11:d=0.23,volume=0.46")
+    # 3. Crisp transition whoosh
+    make("whoosh", "anoisesrc=color=pink:amplitude=0.8:sample_rate=44100:duration=0.24",
+         "bandpass=f=1800:width_type=h:w=1100,afade=t=in:st=0:d=0.04,afade=t=out:st=0.06:d=0.18,volume=0.38")
+    # 4. Pop-up blip (UI card / sticker entrance)
+    make("pop", "aevalsrc=exprs='0.52*sin(2*PI*(360+1040*t)*t)*exp(-24*t)':s=44100:d=0.13", "volume=0.48")
+    # 5. Sub-hit bass punch (weight on Hook / 01-02-03 / CTA without drowning voice)
+    make("hit", "aevalsrc=exprs='0.75*sin(2*PI*(122*exp(-6*t))*t)*exp(-5.4*t)':s=44100:d=0.42", "lowpass=f=220,volume=0.46")
+    # 6. Bright chime ding (apply link ready cue)
+    make("ding", "aevalsrc=exprs='0.34*(sin(2*PI*1046.5*t)+0.5*sin(2*PI*1567.98*t))*exp(-8*t)':s=44100:d=0.36", "volume=0.34")
 
     return sfx
 
@@ -589,9 +596,11 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         encode_sequence_to_mp4(hook_dir, fps, hook_mp4)
         segment_paths.append(hook_mp4)
         sfx_events.append((0.0, "hit"))
-        for k in range(2, 12, 2):
-            if 0.12 + k * 0.08 < hook_dur - 0.2:
-                sfx_events.append((0.12 + k * 0.08, "key"))
+        key_cycle = ("key_low", "key_mid", "key_hi", "key_mid")
+        for k in range(10):
+            ts_k = 0.10 + k * 0.11
+            if ts_k < hook_dur - 0.25:
+                sfx_events.append((ts_k, key_cycle[k % len(key_cycle)]))
         cumulative += hook_dur
 
         # 2. Three-part countdown: Suspense -> Typewriter Reveal + Details (duration strictly synced to voice!)
@@ -616,8 +625,8 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             susp_mp4 = tmp_dir / f"seg_susp_{rank}.mp4"
             encode_sequence_to_mp4(susp_dir, fps, susp_mp4)
             segment_paths.append(susp_mp4)
-            sfx_events.append((cumulative, "whoosh"))
-            sfx_events.append((cumulative + 0.08, "hit"))
+            sfx_events.append((cumulative, "slide"))
+            sfx_events.append((cumulative + 0.06, "hit"))
             cumulative += susp_dur
 
             # 2b. Synthesize & speed up this opportunity's natural creator voiceover FIRST
@@ -639,8 +648,15 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             det_mp4 = tmp_dir / f"seg_det_{rank}.mp4"
             encode_sequence_to_mp4(det_dir, fps, det_mp4)
             segment_paths.append(det_mp4)
-            sfx_events.append((cumulative, "pop"))
-            sfx_events.append((cumulative + det_dur * 0.65, "ding"))
+            sfx_events.append((cumulative, "slide"))
+            sfx_events.append((cumulative + 0.05, "pop"))
+            # Producer-style realistic mechanical keyboard typing burst during typewriter reveal
+            key_cycle = ("key_low", "key_mid", "key_hi", "key_mid")
+            for k in range(12):
+                ts_k = cumulative + 0.14 + k * 0.13
+                if ts_k < cumulative + det_dur * 0.62:
+                    sfx_events.append((ts_k, key_cycle[(k + rank) % len(key_cycle)]))
+            sfx_events.append((cumulative + det_dur * 0.66, "ding"))
             if opp_audio_path:
                 voice_events.append((cumulative + 0.08, opp_audio_path))
             cumulative += det_dur
@@ -664,9 +680,9 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         cta_mp4 = tmp_dir / "seg_cta.mp4"
         encode_sequence_to_mp4(cta_dir, fps, cta_mp4)
         segment_paths.append(cta_mp4)
-        sfx_events.append((cumulative, "whoosh"))
-        sfx_events.append((cumulative + 0.1, "hit"))
-        sfx_events.append((cumulative + 0.25, "ding"))
+        sfx_events.append((cumulative, "slide"))
+        sfx_events.append((cumulative + 0.08, "hit"))
+        sfx_events.append((cumulative + 0.22, "ding"))
         if cta_audio_path:
             voice_events.append((cumulative + 0.08, cta_audio_path))
         cumulative += cta_dur
@@ -702,7 +718,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             )
             inputs += ["-f", "lavfi", "-i", f"aevalsrc=exprs='{pad_expr}':s=44100:d={total_dur:.3f}"]
             filter_parts.append(
-                f"[{next_idx}:a]lowpass=f=1200,volume=0.20,"
+                f"[{next_idx}:a]lowpass=f=1100,volume=0.14,"
                 f"afade=t=in:st=0:d=0.3,afade=t=out:st={fade_out_start:.3f}:d=1.1,"
                 f"aformat=sample_rates=44100:channel_layouts=stereo[music]"
             )
@@ -711,8 +727,8 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
 
         if sfx_enabled:
             sfx_files = generate_sfx_wavs(tmp_dir)
-            # Keep total ffmpeg inputs modest & fast
-            for s_idx, (ts, name) in enumerate(sfx_events[:60]):
+            # Keep total ffmpeg inputs safe while including all key/slide/hit/ding cues
+            for s_idx, (ts, name) in enumerate(sfx_events[:80]):
                 delay_ms = max(0, int(round(ts * 1000)))
                 inputs += ["-i", str(sfx_files[name])]
                 lbl = f"sfx{s_idx}"
@@ -730,7 +746,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             lbl = f"vo{v_idx}"
             filter_parts.append(
                 f"[{next_idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,"
-                f"volume=1.35,adelay={delay_ms}|{delay_ms}[{lbl}]"
+                f"volume=1.45,adelay={delay_ms}|{delay_ms}[{lbl}]"
             )
             mix_labels.append(f"[{lbl}]")
             next_idx += 1
