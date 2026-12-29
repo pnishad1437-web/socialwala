@@ -271,9 +271,49 @@ export default function DashboardClient() {
         } catch {
           // ignore storage errors
         }
-        new Notification(`Socialwala · ${slot.title} (${slot.time} IST)`, {
-          body: "Your 1-tap post is ready on the Daily Quest Board.",
-        });
+        let directUrl = "/";
+        let notifBody = "Tap to open directly and post.";
+        if (slot.channel === "linkedin_devengers") {
+          directUrl = getLinkedInCompanyUrl("devengers");
+          notifBody = "Tap to open Devengers LinkedIn Page directly.";
+        } else if (slot.channel === "linkedin_webhurry") {
+          directUrl = getLinkedInCompanyUrl("webhurry");
+          notifBody = "Tap to open Webhurry LinkedIn Page directly.";
+        } else if (slot.channel === "whatsapp_devengers") {
+          directUrl = buildWhatsAppShareUrl(item.content);
+          notifBody = "Tap to open Devengers WhatsApp Channel directly.";
+        } else if (slot.channel === "x_personal") {
+          directUrl = buildXIntentUrl(item.content, item.links);
+          notifBody = "Tap to open X composer with text + links pre-filled.";
+        }
+
+        const notifOptions = {
+          body: notifBody,
+          icon: "/icons/icon-192.png",
+          badge: "/icons/icon-192.png",
+          tag: `socialwala-${activeBatch.date}-${slot.channel}`,
+          data: { url: directUrl },
+        };
+
+        if ("serviceWorker" in navigator) {
+          void navigator.serviceWorker.ready
+            .then((reg) =>
+              reg.showNotification(`Socialwala · ${slot.title} (${slot.time} IST)`, notifOptions)
+            )
+            .catch(() => {
+              const n = new Notification(`Socialwala · ${slot.title} (${slot.time} IST)`, notifOptions);
+              n.onclick = () => {
+                window.open(directUrl, "_blank", "noopener,noreferrer");
+                n.close();
+              };
+            });
+        } else {
+          const n = new Notification(`Socialwala · ${slot.title} (${slot.time} IST)`, notifOptions);
+          n.onclick = () => {
+            window.open(directUrl, "_blank", "noopener,noreferrer");
+            n.close();
+          };
+        }
       }
     };
 

@@ -1,5 +1,28 @@
-const CACHE_NAME = "socialwala-shell-v1";
-const APP_SHELL_ASSETS = ["/manifest.json", "/icon.svg"];
+const CACHE_NAME = "socialwala-shell-v2";
+const APP_SHELL_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
+
+function isAllowedExternalTarget(url) {
+  if (url.protocol !== "https:") return false;
+  if (url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  const path = url.pathname;
+  if (
+    (host === "www.linkedin.com" || host === "linkedin.com" || host === "in.linkedin.com") &&
+    (path.startsWith("/company/officialdevengers") || path.startsWith("/company/officialwebhurry"))
+  ) {
+    return true;
+  }
+  if (host === "whatsapp.com" && path.startsWith("/channel/0029Vb8m2ZzHAdNWqpVR9A25")) {
+    return true;
+  }
+  if (
+    (host === "x.com" || host === "twitter.com") &&
+    (path === "/intent/tweet" || path.startsWith("/devkishannishad"))
+  ) {
+    return true;
+  }
+  return false;
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -78,6 +101,7 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   let targetUrl = "/";
+  let isExternal = false;
   const rawUrl =
     event.notification.data && typeof event.notification.data.url === "string"
       ? event.notification.data.url
@@ -86,9 +110,20 @@ self.addEventListener("notificationclick", (event) => {
     const resolved = new URL(rawUrl, self.location.origin);
     if (resolved.origin === self.location.origin) {
       targetUrl = resolved.toString();
+    } else if (isAllowedExternalTarget(resolved)) {
+      targetUrl = resolved.toString();
+      isExternal = true;
     }
   } catch {
     targetUrl = "/";
+  }
+
+  // Direct jump to LinkedIn / WhatsApp Channel / X app — no extra tap through Socialwala!
+  if (isExternal) {
+    event.waitUntil(
+      self.clients.openWindow ? self.clients.openWindow(targetUrl) : Promise.resolve()
+    );
+    return;
   }
 
   event.waitUntil(
