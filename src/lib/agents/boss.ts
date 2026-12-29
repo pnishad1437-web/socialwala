@@ -190,10 +190,19 @@ function buildDeterministicOutput(params: {
     },
   ];
 
+  const dayNumber = Math.max(1, dayIndex(new Date().toISOString().slice(0, 10)) - dayIndex("2026-12-29") + 1);
+  const formattedDate = new Date().toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
   const linkedinDevengersPost = [
+    `Day ${dayNumber} • ${formattedDate}`,
+    ``,
     `Most folks don't miss good roles because they're underprepared — they miss them because links get buried in group chats.`,
     ``,
-    `Here's what's live on devengers.org right now (full breakdown in the slides above):`,
+    `Everything inside the attached carousel (matching slide-by-slide with direct verified links):`,
     ``,
     `Open Jobs & Internships`,
     jobLines || `Browse live roles: https://www.devengers.org/jobs`,
@@ -201,21 +210,23 @@ function buildDeterministicOutput(params: {
     `Hackathons & Events`,
     eventLines || `Explore events: https://www.devengers.org/events`,
     ``,
-    `Worth checking on Devengers: ${devFeature.name}`,
-    `${devFeature.tagline}`,
-    `${devFeature.url}`,
-    ``,
     `Free utility pick from Webhurry: ${whTool.name}`,
     `${whTool.description}`,
     `${whTool.url}`,
+    ``,
+    `Worth checking on Devengers: ${devFeature.name}`,
+    `${devFeature.tagline}`,
+    `${devFeature.url}`,
     ``,
     `Bookmark this before deadlines creep up. Which one are you sending an application to tonight?`,
   ].join("\n");
 
   const linkedinWebhurryPost = [
+    `Day ${dayNumber} • ${formattedDate}`,
+    ``,
     `Uploading resumes, marksheets, and ID scans to random ad-heavy websites for a 10-second task still feels wild.`,
     ``,
-    `That's why we built ${whTool.name} (${whTool.category}) on Webhurry to run entirely inside your browser.`,
+    `Today's carousel highlights ${whTool.name} (${whTool.category}) on Webhurry — built to run entirely inside your browser.`,
     ``,
     `${whTool.description}`,
     ``,
@@ -230,8 +241,8 @@ function buildDeterministicOutput(params: {
   ].join("\n");
 
   const whatsappDigest = [
-    `*DEVENGERS DAILY DROPS*`,
-    `${jobs.length} live roles · ${events.length} events (verified from devengers.org)`,
+    `*Day ${dayNumber} • DEVENGERS DAILY DROPS*`,
+    `${formattedDate} · ${jobs.length} live roles · ${events.length} events (devengers.org)`,
     ``,
     `*Jobs & Internships*`,
     ...jobs.map(
@@ -252,10 +263,10 @@ function buildDeterministicOutput(params: {
   ].join("\n");
 
   const xBase = topJob
-    ? `${topJob.title} at ${topJob.organizer} (${topJob.location}).\n\nCloses ${shortDeadline(
+    ? `Day ${dayNumber}: ${topJob.title} at ${topJob.organizer} (${topJob.location}).\n\nCloses ${shortDeadline(
         topJob.regDeadline
-      )}.\nApply: ${topJob.destinationUrl}\n\nMore live roles: https://www.devengers.org/jobs\n\n#TechJobs #Internships`
-    : `Live tech jobs & hackathons updated on https://www.devengers.org/jobs #TechJobs #Devengers`;
+      )}.\nApply: ${topJob.destinationUrl}\n\nMore: https://www.devengers.org/jobs\n#TechJobs #Internships`
+    : `Day ${dayNumber}: Live tech jobs & hackathons updated on https://www.devengers.org/jobs #TechJobs #Devengers`;
 
   const xPersonalPost = xBase.length > 275 ? `${xBase.slice(0, 272)}...` : xBase;
 
@@ -430,6 +441,10 @@ Return JSON with keys:
     ...events.map((e) => ({ label: e.title, url: e.destinationUrl })),
   ];
 
+  const dayNum = Math.max(1, dayIndex(dateStr) - dayIndex("2026-12-29") + 1);
+  const igDevCaption = `Day ${dayNum} — ${jobs.length} live tech openings + ${events.length} events + ${whTool.name} (free browser tool from @webhurry).\n\nDirect apply links are in bio and devengers.org/jobs.\n\n#Devengers #TechJobs #Internships #Hackathons #EngineeringStudents #FreeTools`;
+  const igWhCaption = `Day ${dayNum} — Stop uploading resumes and IDs to random websites.\n\n${whTool.name} on Webhurry runs entirely in your browser — free, instant, no sign-up.\n\nOpen: ${whTool.url}\n\n#Webhurry #FreeTools #PDFTools #Privacy #Students`;
+
   const items: ChannelPostItem[] = [
     {
       id: `${idPrefix}-li-dev`,
@@ -510,7 +525,7 @@ Return JSON with keys:
       scheduleSlot: "morning",
       safetyMode: "phase_2_carousel",
       title: `Morning Carousel (${output.devengersCarouselSlides.length} slides) — Reused on LinkedIn & X`,
-      content: `Bookmark this: ${jobs.length} live tech openings + ${events.length} events + a free browser tool from @webhurry.\n\nDirect apply links are in bio and devengers.org/jobs.\n\n#Devengers #TechJobs #Internships #Hackathons #EngineeringStudents #FreeTools`,
+      content: igDevCaption,
       hashtags: ["#Devengers", "#TechJobs", "#Internships", "#Hackathons"],
       links: commonLinks,
       carouselSlides: output.devengersCarouselSlides,
@@ -528,7 +543,7 @@ Return JSON with keys:
       scheduleSlot: "morning",
       safetyMode: "phase_2_carousel",
       title: `Morning Carousel: ${whTool.name} (${output.webhurryCarouselSlides.length} slides)`,
-      content: `Stop uploading resumes and IDs to random websites.\n\n${whTool.name} on Webhurry runs entirely in your browser — free, instant, no sign-up.\n\nOpen: ${whTool.url}\n\n#Webhurry #FreeTools #PDFTools #Privacy #Students`,
+      content: igWhCaption,
       hashtags: ["#Webhurry", "#FreeTools", "#Privacy"],
       links: [{ label: whTool.name, url: whTool.url }],
       carouselSlides: output.webhurryCarouselSlides,
