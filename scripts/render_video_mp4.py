@@ -1,243 +1,302 @@
 #!/usr/bin/env python3
 """
-Free 1080x1920 H.264/AAC MP4 renderer for Socialwala.
-Uses edge-tts (zero API key) + Pillow + FFmpeg.
+Fast, zero-voice, editorial 1080x1920 H.264/AAC MP4 renderer for Socialwala.
+Inspired by clean bold color-block, poster-impact, and magazine-triptych reels.
+Zero AI voiceover — crisp motion cuts + minimal vector illustrations + optional music/SFX.
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
+import math
 import os
-import re
 import subprocess
 import tempfile
 import textwrap
 from pathlib import Path
 
-import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 1080
 HEIGHT = 1920
-SAFE_X = 64
-SAFE_W = 852
-SAFE_TOP = 220
-
-THEMES = {
-    "vox-collage": {
-        "bg": (242, 236, 220),
-        "grid": (222, 214, 196),
-        "card": (255, 253, 247),
-        "border": (20, 20, 19),
-        "ink": (20, 20, 19),
-        "muted": (72, 68, 60),
-        "accent": (217, 72, 59),
-        "highlight": (217, 240, 90),
-        "chip_bg": (235, 242, 76),
-    },
-    "cream": {
-        "bg": (250, 248, 245),
-        "grid": (235, 231, 224),
-        "card": (255, 255, 255),
-        "border": (232, 227, 220),
-        "ink": (20, 20, 19),
-        "muted": (87, 83, 78),
-        "accent": (217, 119, 87),
-        "chip_bg": (244, 239, 232),
-    },
-    "obsidian": {
-        "bg": (14, 15, 18),
-        "grid": (30, 32, 38),
-        "card": (23, 25, 30),
-        "border": (48, 52, 62),
-        "ink": (245, 244, 240),
-        "muted": (161, 161, 170),
-        "accent": (224, 138, 104),
-        "chip_bg": (38, 42, 52),
-    },
-    "chalkboard": {
-        "bg": (24, 42, 36),
-        "grid": (34, 58, 50),
-        "card": (30, 52, 45),
-        "border": (110, 128, 118),
-        "ink": (244, 243, 236),
-        "muted": (196, 207, 200),
-        "accent": (244, 201, 93),
-        "chip_bg": (42, 68, 59),
-    },
-    "blueprint": {
-        "bg": (14, 34, 64),
-        "grid": (28, 66, 112),
-        "card": (18, 43, 80),
-        "border": (56, 189, 248),
-        "ink": (240, 246, 255),
-        "muted": (182, 210, 238),
-        "accent": (56, 189, 248),
-        "chip_bg": (24, 58, 102),
-    },
-}
 
 
-def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        "/System/Library/Fonts/Supplemental/Arial Bold.ttf" if bold else "/System/Library/Fonts/Supplemental/Arial.ttf",
-    ]
+def load_font(size: int, weight: str = "bold") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    if weight == "light":
+        candidates = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-ExtraLight.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+        ]
+    elif weight == "heavy":
+        candidates = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/System/Library/Fonts/Supplemental/Impact.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        ]
+    else:
+        candidates = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        ]
     for path in candidates:
         if os.path.exists(path):
             return ImageFont.truetype(path, size=size)
     return ImageFont.load_default()
 
 
-def draw_scene_png(
-    scene: dict,
-    scene_index: int,
-    total_scenes: int,
-    project: dict,
-    output_path: Path,
-) -> None:
-    theme_name = project.get("theme", "vox-collage")
-    p = THEMES.get(theme_name, THEMES["vox-collage"])
-    is_vox = theme_name == "vox-collage"
+def text_size(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -> tuple[int, int]:
+    bbox = draw.textbbox((0, 0), text, font=font)
+    return bbox[2] - bbox[0], bbox[3] - bbox[1]
 
-    img = Image.new("RGB", (WIDTH, HEIGHT), p["bg"])
+
+def draw_centered_lines(
+    draw: ImageDraw.ImageDraw,
+    lines: list[tuple[str, ImageFont.ImageFont, tuple[int, int, int]]],
+    center_y: int,
+    line_gap: int = 22,
+) -> None:
+    heights = [text_size(draw, txt, fnt)[1] for txt, fnt, _ in lines]
+    total_h = sum(heights) + line_gap * max(0, len(lines) - 1)
+    y = center_y - total_h // 2
+    for (txt, fnt, color), h in zip(lines, heights):
+        w, _ = text_size(draw, txt, fnt)
+        draw.text(((WIDTH - w) // 2, y), txt, fill=color, font=fnt)
+        y += h + line_gap
+
+
+def draw_minimal_illustration(
+    draw: ImageDraw.ImageDraw, kind: str, cx: int, cy: int, size: int, color: tuple[int, int, int]
+) -> None:
+    r = size // 2
+    if kind == "briefcase":
+        # Clean minimalist briefcase outline
+        draw.rounded_rectangle([cx - r, cy - int(r * 0.65), cx + r, cy + int(r * 0.75)], radius=18, outline=color, width=10)
+        draw.rounded_rectangle([cx - int(r * 0.42), cy - r, cx + int(r * 0.42), cy - int(r * 0.5)], radius=10, outline=color, width=10)
+        draw.line([(cx - r, cy - int(r * 0.05)), (cx + r, cy - int(r * 0.05))], fill=color, width=8)
+        draw.rounded_rectangle([cx - 18, cy - 22, cx + 18, cy + 20], radius=6, fill=color)
+    elif kind == "bolt":
+        pts = [
+            (cx + int(r * 0.15), cy - r),
+            (cx - int(r * 0.65), cy + int(r * 0.1)),
+            (cx - int(r * 0.05), cy + int(r * 0.1)),
+            (cx - int(r * 0.2), cy + r),
+            (cx + int(r * 0.65), cy - int(r * 0.12)),
+            (cx + int(r * 0.05), cy - int(r * 0.12)),
+        ]
+        draw.polygon(pts, fill=color)
+    elif kind == "shield":
+        pts = [
+            (cx, cy - r),
+            (cx + int(r * 0.85), cy - int(r * 0.62)),
+            (cx + int(r * 0.72), cy + int(r * 0.32)),
+            (cx, cy + r),
+            (cx - int(r * 0.72), cy + int(r * 0.32)),
+            (cx - int(r * 0.85), cy - int(r * 0.62)),
+        ]
+        draw.polygon(pts, outline=color, width=10)
+        draw.line(
+            [
+                (cx - int(r * 0.32), cy + 4),
+                (cx - int(r * 0.05), cy + int(r * 0.3)),
+                (cx + int(r * 0.38), cy - int(r * 0.22)),
+            ],
+            fill=color,
+            width=12,
+        )
+    elif kind == "starburst":
+        for i in range(12):
+            ang = math.radians(i * 30)
+            x1 = cx + int(math.cos(ang) * r * 0.26)
+            y1 = cy + int(math.sin(ang) * r * 0.26)
+            x2 = cx + int(math.cos(ang) * r)
+            y2 = cy + int(math.sin(ang) * r)
+            draw.line([(x1, y1), (x2, y2)], fill=color, width=18)
+    elif kind == "arrow":
+        draw.line([(cx - r, cy), (cx + r - 12, cy)], fill=color, width=16)
+        draw.line([(cx + int(r * 0.28), cy - int(r * 0.58)), (cx + r, cy)], fill=color, width=16)
+        draw.line([(cx + int(r * 0.28), cy + int(r * 0.58)), (cx + r, cy)], fill=color, width=16)
+
+
+def draw_scene_color_block(scene: dict, output_path: Path) -> None:
+    """Reference 1: Pure vibrant vermilion canvas + mixed light/bold white headline."""
+    img = Image.new("RGB", (WIDTH, HEIGHT), (240, 84, 35))
     draw = ImageDraw.Draw(img)
 
-    # Subtle 48px editorial grid
-    for x in range(0, WIDTH + 1, 48):
-        draw.line([(x, 0), (x, HEIGHT)], fill=p["grid"], width=1)
-    for y in range(0, HEIGHT + 1, 48):
-        draw.line([(0, y), (WIDTH, y)], fill=p["grid"], width=1)
+    headline = str(scene.get("headline") or "Still doing it\nthe old way?").strip()
+    wrapped = textwrap.wrap(headline, width=16)[:3]
+    font_light = load_font(96, "light")
+    font_bold = load_font(104, "heavy")
 
-    font_mono_sm = load_font(22, bold=True)
-    font_headline = load_font(58, bold=True)
-    font_body = load_font(34, bold=False)
-    font_caption = load_font(38, bold=True)
-    font_chip = load_font(22, bold=True)
-    font_bg_word = load_font(180, bold=True)
+    lines = []
+    for i, line in enumerate(wrapped):
+        is_last = i == len(wrapped) - 1
+        lines.append((line, font_bold if is_last else font_light, (255, 255, 255)))
 
-    # VOX Collage: giant bold background word behind the main card ("word behind the head" motion vibe)
-    if is_vox:
-        bg_word = str(scene.get("label", "DAILY")).upper().split()[0][:8]
-        bg_word_color = (224, 216, 198)
-        draw.text((SAFE_X - 18, 252), bg_word, fill=bg_word_color, font=font_bg_word)
-        # Highlighter block behind top-right corner
-        draw.rounded_rectangle([SAFE_X + SAFE_W - 140, 290, SAFE_X + SAFE_W + 24, 386], radius=12, fill=p.get("highlight", (217, 240, 90)))
+    draw_centered_lines(draw, lines, center_y=HEIGHT // 2, line_gap=26)
+    img.save(output_path, "PNG")
 
-    # Top progress bar
-    seg_gap = 10
-    seg_w = (SAFE_W - seg_gap * (total_scenes - 1)) / max(1, total_scenes)
-    for i in range(total_scenes):
-        sx = SAFE_X + i * (seg_w + seg_gap)
-        color = p["accent"] if i <= scene_index else p["border"]
-        draw.rounded_rectangle([sx, 228, sx + seg_w, 236], radius=4, fill=color)
 
-    # Eyebrow + handle
-    eyebrow = f"{scene_index + 1:02d} / {total_scenes:02d}  ·  {scene.get('eyebrow', '')}"
-    draw.text((SAFE_X, 260), eyebrow, fill=p["accent"], font=font_mono_sm)
-    handle = project.get("brandHandle", "@devengers.org")
-    draw.text((SAFE_X + SAFE_W - 220, 260), handle, fill=p["muted"], font=font_mono_sm)
+def draw_scene_poster_impact(scene: dict, project: dict, output_path: Path) -> None:
+    """Reference 2: Deep editorial charcoal + giant white uppercase impact type + minimal mark."""
+    img = Image.new("RGB", (WIDTH, HEIGHT), (16, 18, 22))
+    draw = ImageDraw.Draw(img)
 
-    # Main kinetic card (y: 340..1160) with bold offset ink shadow in VOX Collage mode
-    card_top = 340
-    card_bottom = 1160
-    if is_vox:
-        draw.rounded_rectangle(
-            [SAFE_X + 12, card_top + 12, SAFE_X + SAFE_W + 12, card_bottom + 12],
-            radius=32,
-            fill=(20, 20, 19),
-        )
-    draw.rounded_rectangle(
-        [SAFE_X, card_top, SAFE_X + SAFE_W, card_bottom],
-        radius=36 if not is_vox else 32,
-        fill=p["card"],
-        outline=p["border"],
-        width=4 if is_vox else 3,
+    # Subtle ambient geometric halo rings (no cheesy gradients/boxes)
+    cx, cy = WIDTH // 2, HEIGHT // 2 + 120
+    draw.ellipse([cx - 380, cy - 380, cx + 380, cy + 380], outline=(38, 42, 50), width=4)
+    draw.ellipse([cx - 250, cy - 250, cx + 250, cy + 250], outline=(48, 54, 64), width=3)
+
+    headline = str(scene.get("headline") or "LIVE NOW").upper().strip()
+    wrapped = textwrap.wrap(headline, width=11)[:3]
+    font_big = load_font(138, "heavy")
+    lines = [(line, font_big, (255, 255, 255)) for line in wrapped]
+    draw_centered_lines(draw, lines, center_y=640, line_gap=18)
+
+    # Minimal white lightning illustration below headline
+    draw_minimal_illustration(draw, "bolt", WIDTH // 2, 1140, 220, (217, 240, 90))
+
+    # Wide-tracked clean brand footer
+    brand = str(project.get("urlBadge") or "DEVENGERS.ORG").upper().replace("HTTPS://", "").replace("WWW.", "")
+    brand_main = brand.split("/")[0]
+    f_brand = load_font(56, "heavy")
+    f_sub = load_font(30, "light")
+    draw_centered_lines(
+        draw,
+        [
+            (brand_main, f_brand, (255, 255, 255)),
+            (" ".join(list("DAILY DROP")), f_sub, (185, 190, 200)),
+        ],
+        center_y=1640,
+        line_gap=18,
     )
-    draw.rectangle([SAFE_X + 24, card_top, SAFE_X + SAFE_W - 24, card_top + 12], fill=p["accent"])
-    if is_vox:
-        # Masking tape strip centered on top edge
-        tape_x = SAFE_X + SAFE_W // 2 - 90
-        draw.rounded_rectangle([tape_x, card_top - 22, tape_x + 180, card_top + 18], radius=4, fill=(235, 228, 202), outline=(196, 188, 162), width=2)
+    img.save(output_path, "PNG")
 
-    inner_x = SAFE_X + 56
-    # Pill
-    label = str(scene.get("label", "SCENE")).upper()
-    draw.rounded_rectangle([inner_x, card_top + 60, inner_x + 210, card_top + 104], radius=22, fill=p["chip_bg"])
-    draw.text((inner_x + 22, card_top + 70), label, fill=p["accent"], font=font_chip)
 
-    # Headline
-    headline = str(scene.get("headline", ""))
-    h_lines = textwrap.wrap(headline, width=22)[:3]
-    y_cursor = card_top + 148
-    for line in h_lines:
-        draw.text((inner_x, y_cursor), line, fill=p["ink"], font=font_headline)
-        y_cursor += 72
+def draw_scene_triptych(scene: dict, project: dict, output_path: Path) -> None:
+    """Reference 3: Clean off-white magazine layout + 3 vibrant flat illustration panels."""
+    img = Image.new("RGB", (WIDTH, HEIGHT), (245, 245, 243))
+    draw = ImageDraw.Draw(img)
 
-    # Accent divider
-    y_cursor += 20
-    draw.rounded_rectangle([inner_x, y_cursor, inner_x + 110, y_cursor + 7], radius=3, fill=p["accent"])
-    y_cursor += 38
+    brand = str(project.get("brandHandle") or "devengers.org").lstrip("@")
+    f_kicker = load_font(42, "heavy")
+    f_title = load_font(112, "heavy")
+    f_sub = load_font(44, "light")
 
-    # Body
-    body = str(scene.get("body", ""))
-    b_lines = textwrap.wrap(body, width=36)[:5]
-    for line in b_lines:
-        draw.text((inner_x, y_cursor), line, fill=p["muted"], font=font_body)
-        y_cursor += 48
+    kw, _ = text_size(draw, brand, f_kicker)
+    draw.text(((WIDTH - kw) // 2, 225), brand, fill=(14, 14, 14), font=f_kicker)
 
-    # Chips
-    chips = [str(c) for c in (scene.get("chips") or []) if c][:3]
-    cx = inner_x
-    chip_y = card_bottom - 166
-    for chip in chips:
-        cw = max(140, len(chip) * 14 + 42)
-        if cx + cw > SAFE_X + SAFE_W - 40:
-            break
-        draw.rounded_rectangle([cx, chip_y, cx + cw, chip_y + 52], radius=26, fill=p["chip_bg"], outline=p["border"], width=2)
-        draw.text((cx + 20, chip_y + 13), chip, fill=p["ink"], font=font_chip)
-        cx += cw + 14
-
-    # Card footer
-    draw.line([(inner_x, card_bottom - 90), (SAFE_X + SAFE_W - 56, card_bottom - 90)], fill=p["border"], width=2)
-    draw.text((inner_x, card_bottom - 66), project.get("urlBadge", "devengers.org"), fill=p["ink"], font=font_mono_sm)
-    draw.text((SAFE_X + SAFE_W - 240, card_bottom - 66), "SAVE / APPLY", fill=p["muted"], font=font_mono_sm)
-
-    # Bottom caption pill (y: 1210..1440)
-    spoken = str(scene.get("spokenLine", ""))
-    c_lines = textwrap.wrap(spoken, width=32)[:3]
-    cap_top = 1212
-    cap_h = max(140, len(c_lines) * 52 + 48)
-    draw.rounded_rectangle(
-        [SAFE_X, cap_top, SAFE_X + SAFE_W, cap_top + cap_h],
-        radius=28,
-        fill=p["card"],
-        outline=p["border"],
-        width=2,
+    headline = str(scene.get("headline") or "Fresh Picks").strip()
+    wrapped = textwrap.wrap(headline, width=13)[:2]
+    draw_centered_lines(
+        draw,
+        [(ln, f_title, (14, 14, 14)) for ln in wrapped],
+        center_y=470,
+        line_gap=12,
     )
-    cy = cap_top + 26
-    for line in c_lines:
-        draw.text((SAFE_X + 36, cy), line, fill=p["ink"], font=font_caption)
-        cy += 50
+
+    eyebrow = str(scene.get("eyebrow") or "OPPORTUNITIES").upper()
+    ew, _ = text_size(draw, eyebrow, f_sub)
+    draw.text(((WIDTH - ew) // 2, 710), eyebrow, fill=(32, 32, 32), font=f_sub)
+
+    # 3 vibrant flat color-block panels side by side
+    # Left crimson, Center sunny yellow (taller hero), Right tangerine
+    draw.rectangle([0, 995, 260, 1525], fill=(168, 36, 44))
+    draw.rectangle([260, 860, 820, 1595], fill=(246, 222, 78))
+    draw.rectangle([820, 995, WIDTH, 1525], fill=(241, 106, 46))
+
+    # Crisp flat vector illustrations inside each panel
+    draw_minimal_illustration(draw, "briefcase", 130, 1260, 120, (255, 244, 240))
+    draw_minimal_illustration(draw, "bolt", 540, 1225, 230, (20, 20, 19))
+    draw_minimal_illustration(draw, "shield", 950, 1260, 120, (255, 244, 240))
+
+    # Clean bottom micro line
+    chips = [str(c) for c in (scene.get("chips") or []) if c][:2]
+    if chips:
+        foot = "   ·   ".join(chips).upper()
+        f_foot = load_font(32, "bold")
+        fw, _ = text_size(draw, foot, f_foot)
+        draw.text(((WIDTH - fw) // 2, 1690), foot, fill=(40, 40, 40), font=f_foot)
 
     img.save(output_path, "PNG")
 
 
-async def synthesize_scene_tts(text: str, voice: str, mp3_path: Path, vtt_path: Path) -> None:
-    # Fast, punchy, energetic cadence (+18% kills lazy AI pacing!)
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate="+18%", pitch="+0Hz")
-    submaker = edge_tts.SubMaker()
-    with open(mp3_path, "wb") as audio_file:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                audio_file.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                submaker.feed(chunk)
-    vtt_text = submaker.get_srt()
-    vtt_path.write_text(vtt_text, encoding="utf-8")
+def draw_scene_cobalt_burst(scene: dict, output_path: Path) -> None:
+    """Clean electric cobalt frame with golden starburst illustration."""
+    img = Image.new("RGB", (WIDTH, HEIGHT), (27, 90, 232))
+    draw = ImageDraw.Draw(img)
+
+    draw_minimal_illustration(draw, "starburst", WIDTH - 190, 380, 220, (230, 211, 74))
+    draw_minimal_illustration(draw, "starburst", 170, 1460, 160, (230, 211, 74))
+
+    headline = str(scene.get("headline") or "Built Free.\nZero Uploads.").strip()
+    wrapped = textwrap.wrap(headline, width=14)[:3]
+    font_h = load_font(104, "heavy")
+    draw_centered_lines(
+        draw,
+        [(ln, font_h, (255, 255, 255)) for ln in wrapped],
+        center_y=860,
+        line_gap=20,
+    )
+
+    body = str(scene.get("body") or "").strip()
+    if body:
+        b_lines = textwrap.wrap(body, width=28)[:2]
+        f_b = load_font(44, "light")
+        draw_centered_lines(
+            draw,
+            [(ln, f_b, (232, 240, 255)) for ln in b_lines],
+            center_y=1180,
+            line_gap=16,
+        )
+
+    img.save(output_path, "PNG")
+
+
+def draw_scene_lime_cta(scene: dict, project: dict, output_path: Path) -> None:
+    """Sharp electric lime closing card that loops cleanly back into Scene 1."""
+    img = Image.new("RGB", (WIDTH, HEIGHT), (217, 240, 90))
+    draw = ImageDraw.Draw(img)
+
+    url = str(project.get("urlBadge") or "devengers.org").replace("https://", "").replace("www.", "").split("/")[0]
+    f_light = load_font(86, "light")
+    f_bold = load_font(112, "heavy")
+
+    draw_centered_lines(
+        draw,
+        [
+            ("Save this for later", f_light, (20, 20, 19)),
+            (url, f_bold, (20, 20, 19)),
+        ],
+        center_y=840,
+        line_gap=26,
+    )
+    draw_minimal_illustration(draw, "arrow", WIDTH // 2, 1140, 180, (20, 20, 19))
+
+    img.save(output_path, "PNG")
+
+
+def render_editorial_frame(
+    scene: dict,
+    scene_index: int,
+    project: dict,
+    output_path: Path,
+) -> None:
+    style = scene_index % 5
+    if style == 0:
+        draw_scene_color_block(scene, output_path)
+    elif style == 1:
+        draw_scene_poster_impact(scene, project, output_path)
+    elif style == 2:
+        draw_scene_triptych(scene, project, output_path)
+    elif style == 3:
+        draw_scene_cobalt_burst(scene, output_path)
+    else:
+        draw_scene_lime_cta(scene, project, output_path)
 
 
 def ffprobe_duration(path: Path) -> float:
@@ -259,55 +318,9 @@ def ffprobe_duration(path: Path) -> float:
     return max(1.0, float(res.stdout.strip()))
 
 
-_SRT_TIMECODE_RE = re.compile(
-    r"^(\d{2}):(\d{2}):(\d{2}),(\d{3})\s+-->\s+(\d{2}):(\d{2}):(\d{2}),(\d{3})(.*)$"
-)
-
-
-def _format_vtt_timestamp(total_ms: int) -> str:
-    ms = max(0, total_ms)
-    hours, rem = divmod(ms, 3_600_000)
-    minutes, rem = divmod(rem, 60_000)
-    seconds, millis = divmod(rem, 1000)
-    return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{millis:03d}"
-
-
-def srt_to_vtt_cues(srt_text: str, offset_seconds: float) -> list[str]:
-    """Convert SRT subtitle text to valid WebVTT cues shifted by offset_seconds."""
-    offset_ms = int(round(max(0.0, offset_seconds) * 1000))
-    cues: list[str] = []
-    blocks = re.split(r"\r?\n\r?\n+", srt_text.strip())
-
-    for block in blocks:
-        lines = [line.rstrip() for line in block.splitlines() if line.strip()]
-        if not lines:
-            continue
-        # Strip leading numeric SRT cue index
-        if lines[0].strip().isdigit():
-            lines = lines[1:]
-        if not lines:
-            continue
-
-        match = _SRT_TIMECODE_RE.match(lines[0].strip())
-        if not match:
-            continue
-
-        h1, m1, s1, ms1, h2, m2, s2, ms2, tail = match.groups()
-        start_ms = ((int(h1) * 3600 + int(m1) * 60 + int(s1)) * 1000 + int(ms1)) + offset_ms
-        end_ms = ((int(h2) * 3600 + int(m2) * 60 + int(s2)) * 1000 + int(ms2)) + offset_ms
-        time_line = f"{_format_vtt_timestamp(start_ms)} --> {_format_vtt_timestamp(end_ms)}{tail}"
-
-        cue_text = "\n".join(lines[1:]).strip()
-        if not cue_text:
-            continue
-        cues.append(f"{time_line}\n{cue_text}")
-
-    return cues
-
-
-async def render_project(input_path: Path, output_path: Path, voice: str) -> None:
+async def render_project(input_path: Path, output_path: Path, _voice: str) -> None:
     project = json.loads(input_path.read_text(encoding="utf-8"))
-    scenes = project.get("scenes") or []
+    scenes = (project.get("scenes") or [])[:5]
     if not scenes:
         raise ValueError("Scene JSON contains no scenes.")
 
@@ -317,26 +330,32 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
     output_path.parent.mkdir(parents=True, exist_ok=True)
     vtt_out = output_path.parent / "captions.vtt"
 
+    # Zero voiceover: clean minimalist visual reel (fast ~12.5s total)
+    vtt_out.write_text("WEBVTT\n\n", encoding="utf-8")
+
     with tempfile.TemporaryDirectory(prefix="socialwala_vid_") as tmp:
         tmp_dir = Path(tmp)
         segment_paths: list[Path] = []
-        vtt_blocks: list[str] = ["WEBVTT", ""]
-        cumulative_offset = 0.0
         cut_timestamps: list[float] = []
+        cumulative = 0.0
+
+        # Snappy visual cut durations (2.2s - 2.8s each)
+        durations = [2.2, 2.5, 3.0, 2.5, 2.4]
 
         for idx, scene in enumerate(scenes):
             png_path = tmp_dir / f"scene_{idx}.png"
-            mp3_path = tmp_dir / f"scene_{idx}.mp3"
-            seg_vtt = tmp_dir / f"scene_{idx}.srt"
             seg_mp4 = tmp_dir / f"scene_{idx}.mp4"
+            dur = durations[idx % len(durations)]
+            frames = int(round(dur * 30))
 
-            draw_scene_png(scene, idx, len(scenes), project, png_path)
-            tts_text = (scene.get("ttsText") or scene.get("spokenLine") or scene.get("headline") or "").strip()
-            await synthesize_scene_tts(tts_text, voice, mp3_path, seg_vtt)
+            render_editorial_frame(scene, idx, project, png_path)
 
-            audio_dur = ffprobe_duration(mp3_path)
-            # Tight cut with minimal dead air so the video feels fast and human
-            target_dur = max(audio_dur + 0.14, 2.8)
+            # Subtle smooth studio push-in zoom (1.0 -> 1.05) — alive, never static!
+            zoom_expr = f"min(zoom+0.0007,1.06)"
+            vf = (
+                f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d={frames}:s=1080x1920:fps=30,format=yuv420p"
+            )
 
             subprocess.run(
                 [
@@ -346,33 +365,21 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
                     "1",
                     "-i",
                     str(png_path),
-                    "-i",
-                    str(mp3_path),
                     "-t",
-                    f"{target_dur:.2f}",
+                    f"{dur:.2f}",
                     "-vf",
-                    "scale=1080:1920",
-                    "-pix_fmt",
-                    "yuv420p",
+                    vf,
                     "-c:v",
                     "libx264",
                     "-preset",
                     "veryfast",
                     "-crf",
-                    "22",
+                    "21",
+                    "-pix_fmt",
+                    "yuv420p",
                     "-r",
                     "30",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "128k",
-                    "-ar",
-                    "44100",
-                    "-ac",
-                    "2",
-                    "-af",
-                    "apad",
-                    "-shortest",
+                    "-an",
                     str(seg_mp4),
                 ],
                 check=True,
@@ -380,22 +387,16 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
                 stderr=subprocess.DEVNULL,
             )
             segment_paths.append(seg_mp4)
-            vtt_blocks.append(f"NOTE scene {idx + 1}: {scene.get('label', '')}")
-            vtt_blocks.append("")
-            for cue in srt_to_vtt_cues(seg_vtt.read_text(encoding="utf-8"), cumulative_offset):
-                vtt_blocks.append(cue)
-                vtt_blocks.append("")
-            cumulative_offset += ffprobe_duration(seg_mp4)
-            if idx < len(scenes) - 1:
-                cut_timestamps.append(cumulative_offset)
+            if idx > 0:
+                cut_timestamps.append(cumulative)
+            cumulative += dur
 
-        concat_file = tmp_dir / "concat.txt"
-        concat_file.write_text(
+        concat_list = tmp_dir / "concat.txt"
+        concat_list.write_text(
             "\n".join(f"file '{p.as_posix()}'" for p in segment_paths),
             encoding="utf-8",
         )
-
-        raw_concat_mp4 = tmp_dir / "raw_concat.mp4"
+        raw_concat = tmp_dir / "concat_video.mp4"
         subprocess.run(
             [
                 "ffmpeg",
@@ -405,139 +406,139 @@ async def render_project(input_path: Path, output_path: Path, voice: str) -> Non
                 "-safe",
                 "0",
                 "-i",
-                str(concat_file),
+                str(concat_list),
                 "-c",
                 "copy",
-                str(raw_concat_mp4),
+                str(raw_concat),
             ],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
 
-        total_dur = max(1.0, cumulative_offset)
+        total_dur = max(1.0, cumulative)
 
-        # Mix Edge-TTS voiceover with FFmpeg-synthesized copyright-free ambient pad & cut whoosh SFX
-        if music_enabled or (sfx_enabled and cut_timestamps):
-            ffmpeg_cmd = ["ffmpeg", "-y", "-i", str(raw_concat_mp4)]
-            filter_parts: list[str] = ["[0:a]volume=1.0[vo]"]
-            mix_labels: list[str] = ["[vo]"]
-            input_idx = 1
-
-            if music_enabled:
-                # Warm low-volume ambient pad (A3/C4/E4 gentle sine blend, lowpass filtered + fade in/out)
-                fade_out_start = max(0.5, total_dur - 1.5)
-                ffmpeg_cmd += [
-                    "-f",
-                    "lavfi",
-                    "-t",
-                    f"{total_dur:.2f}",
-                    "-i",
-                    (
-                        "aevalsrc=0.05*sin(2*PI*174.61*t)"
-                        "+0.04*sin(2*PI*220.0*t)"
-                        "+0.03*sin(2*PI*261.63*t)"
-                        "+0.025*sin(2*PI*329.63*t)*(0.85+0.15*sin(2*PI*0.25*t))"
-                        ":s=44100:d="
-                        f"{total_dur:.2f}"
-                    ),
-                ]
-                filter_parts.append(
-                    f"[{input_idx}:a]lowpass=f=680,"
-                    f"afade=t=in:st=0:d=1.0,"
-                    f"afade=t=out:st={fade_out_start:.2f}:d=1.4,"
-                    f"aformat=sample_rates=44100:channel_layouts=stereo,"
-                    f"volume=0.35[amb]"
-                )
-                mix_labels.append("[amb]")
-                input_idx += 1
-
-            if sfx_enabled and cut_timestamps:
-                # Synthesize one crisp bandpass whoosh WAV and schedule it at every scene transition
-                whoosh_wav = tmp_dir / "whoosh.wav"
-                subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-y",
-                        "-f",
-                        "lavfi",
-                        "-i",
-                        "anoisesrc=d=0.32:c=pink:r=44100:a=0.35",
-                        "-af",
-                        "bandpass=f=900:width_type=h:w=1100,afade=t=in:st=0:d=0.05,afade=t=out:st=0.08:d=0.24,aformat=sample_rates=44100:channel_layouts=stereo",
-                        str(whoosh_wav),
-                    ],
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                for cut_i, ts in enumerate(cut_timestamps):
-                    delay_ms = max(0, int(round((ts - 0.08) * 1000)))
-                    ffmpeg_cmd += ["-i", str(whoosh_wav)]
-                    lbl = f"[sfx{cut_i}]"
-                    filter_parts.append(
-                        f"[{input_idx}:a]adelay={delay_ms}|{delay_ms},volume=0.55{lbl}"
-                    )
-                    mix_labels.append(lbl)
-                    input_idx += 1
-
-            amix_inputs = "".join(mix_labels)
-            filter_parts.append(
-                f"{amix_inputs}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
-            )
-            ffmpeg_cmd += [
-                "-filter_complex",
-                ";".join(filter_parts),
-                "-map",
-                "0:v",
-                "-map",
-                "[aout]",
-                "-c:v",
-                "copy",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "160k",
-                "-movflags",
-                "+faststart",
-                str(output_path),
-            ]
+        # Optional subtle copyright-free music bed + crisp cut whoosh SFX (ZERO voiceover)
+        if not music_enabled and not (sfx_enabled and cut_timestamps):
             subprocess.run(
-                ffmpeg_cmd,
+                ["ffmpeg", "-y", "-i", str(raw_concat), "-c", "copy", "-movflags", "+faststart", str(output_path)],
                 check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-        else:
+            return
+
+        inputs = ["-i", str(raw_concat)]
+        filter_parts: list[str] = []
+        mix_labels: list[str] = []
+        next_idx = 1
+
+        if music_enabled:
+            fade_out_start = max(0.2, total_dur - 1.2)
+            # Soft warm rhythmic pulse bed (zero voiceover)
+            pad_expr = (
+                "0.18*sin(2*PI*174.61*t)+0.11*sin(2*PI*220.0*t)+"
+                "0.09*sin(2*PI*261.63*t)+0.06*sin(2*PI*329.63*t)*"
+                "(0.5+0.5*sin(2*PI*2.0*t))"
+            )
+            inputs += [
+                "-f",
+                "lavfi",
+                "-i",
+                f"aevalsrc=exprs='{pad_expr}':s=44100:d={total_dur:.3f}",
+            ]
+            filter_parts.append(
+                f"[{next_idx}:a]lowpass=f=1100,volume=0.22,"
+                f"afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_start:.3f}:d=1.1,"
+                f"aformat=sample_rates=44100:channel_layouts=stereo[music]"
+            )
+            mix_labels.append("[music]")
+            next_idx += 1
+
+        if sfx_enabled and cut_timestamps:
+            whoosh_wav = tmp_dir / "cut_whoosh.wav"
             subprocess.run(
                 [
                     "ffmpeg",
                     "-y",
+                    "-f",
+                    "lavfi",
                     "-i",
-                    str(raw_concat_mp4),
-                    "-c",
-                    "copy",
-                    "-movflags",
-                    "+faststart",
-                    str(output_path),
+                    "anoisesrc=color=pink:amplitude=0.7:sample_rate=44100:duration=0.26",
+                    "-af",
+                    "bandpass=f=1400:width_type=h:w=900,"
+                    "afade=t=in:st=0:d=0.05,afade=t=out:st=0.07:d=0.19,volume=0.35",
+                    "-ar",
+                    "44100",
+                    "-ac",
+                    "2",
+                    str(whoosh_wav),
                 ],
                 check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            for c_idx, ts in enumerate(cut_timestamps):
+                delay_ms = max(0, int(round(ts * 1000)))
+                inputs += ["-i", str(whoosh_wav)]
+                lbl = f"sfx{c_idx}"
+                filter_parts.append(
+                    f"[{next_idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,"
+                    f"adelay={delay_ms}|{delay_ms}[{lbl}]"
+                )
+                mix_labels.append(f"[{lbl}]")
+                next_idx += 1
 
-        vtt_out.write_text("\n".join(vtt_blocks), encoding="utf-8")
+        if len(mix_labels) == 1:
+            audio_map = mix_labels[0]
+        else:
+            filter_parts.append(
+                f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
+            )
+            audio_map = "[aout]"
+
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                *inputs,
+                "-filter_complex",
+                ";".join(filter_parts),
+                "-map",
+                "0:v",
+                "-map",
+                audio_map,
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-ar",
+                "44100",
+                "-ac",
+                "2",
+                "-shortest",
+                "-movflags",
+                "+faststart",
+                str(output_path),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render Socialwala 9:16 MP4 using edge-tts and ffmpeg")
-    parser.add_argument("--input", required=True, help="Path to scene JSON exported from Video Studio")
-    parser.add_argument("--output", required=True, help="Destination MP4 file path")
-    parser.add_argument("--voice", default="en-IN-NeerjaExpressiveNeural", help="Edge-TTS voice name")
+    parser = argparse.ArgumentParser(description="Render fast zero-voice editorial 9:16 MP4.")
+    parser.add_argument("--input", required=True, help="Path to scene JSON file.")
+    parser.add_argument("--output", required=True, help="Path to output MP4 file.")
+    parser.add_argument("--voice", default="none", help="Unused in zero-voice illustration mode.")
     args = parser.parse_args()
 
+    import asyncio
+
     asyncio.run(render_project(Path(args.input), Path(args.output), args.voice))
-    print(f"Rendered {args.output}")
 
 
 if __name__ == "__main__":

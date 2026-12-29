@@ -160,7 +160,7 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
               </h2>
               <p className="text-sm text-white/65 max-w-lg">
                 {current?.title ||
-                  "Fast VOX Collage motion graphics with energetic Indian English voiceover (+18%), music & cut SFX."}
+                  "Fast editorial illustration reel (~13s) — zero AI voice, bold color blocks, smooth push-in zoom & music/SFX."}
               </p>
             </div>
 
@@ -252,9 +252,9 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section className="lg:col-span-4 rounded-[24px] bg-white border border-black/5 p-5 space-y-2 shadow-sm">
           <p className="text-xs font-medium text-neutral-500">Active Auto Style</p>
-          <p className="text-lg font-semibold text-[#141517]">VOX Collage</p>
+          <p className="text-lg font-semibold text-[#141517]">Editorial Illustration</p>
           <p className="text-xs text-neutral-500">
-            Giant word behind card · Fast +18% Indian English voice · Music &amp; cut SFX
+            Zero AI voice · Bold color blocks + 3-panel triptych · Fast ~13s cuts + music &amp; SFX
           </p>
         </section>
 

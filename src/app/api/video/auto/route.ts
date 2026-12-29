@@ -275,7 +275,7 @@ export async function POST(req: NextRequest) {
       date: dispatched.date,
       dayOffset: nextOffset,
       title: dispatched.title,
-      style: "VOX Collage · Fast +18%",
+      style: "Illustration Reel · No Voice · ~13s",
       status: dispatched.ok ? "generating" : "idle",
       updatedAt: now,
     };
@@ -306,7 +306,7 @@ export async function POST(req: NextRequest) {
     date: dispatched.date,
     dayOffset: nextOffset,
     title: dispatched.title,
-    style: "VOX Collage · Fast +18%",
+    style: "Illustration Reel · No Voice · ~13s",
     status: "generating",
     updatedAt: now,
   };
