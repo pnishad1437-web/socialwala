@@ -85,6 +85,14 @@ export default function DashboardClient() {
   const [connections, setConnections] = useState<ChannelConnectionStatus[]>([]);
   const [publishLog, setPublishLog] = useState<PublishLogEntry[]>([]);
   const [storageBackend, setStorageBackend] = useState<"upstash_redis" | "local_file" | null>(null);
+  const [bossConfig, setBossConfig] = useState<{ autopilotEnabled: boolean; killSwitch: boolean }>({
+    autopilotEnabled: false,
+    killSwitch: false,
+  });
+  const [bossLog, setBossLog] = useState<
+    { id: string; date: string; channel: string; decision: string; reason: string }[]
+  >([]);
+  const [bossSaving, setBossSaving] = useState(false);
   const [publishingItemId, setPublishingItemId] = useState<string | null>(null);
   const [publishFeedback, setPublishFeedback] = useState<
     Record<string, { status: string; message: string; missingEnv?: string[]; externalUrl?: string }>
@@ -144,11 +152,57 @@ export default function DashboardClient() {
     }
   }, []);
 
+  const fetchBoss = useCallback(async () => {
+    try {
+      const res = await fetch("/api/boss");
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        config?: { autopilotEnabled: boolean; killSwitch: boolean };
+        log?: { id: string; date: string; channel: string; decision: string; reason: string }[];
+      };
+      if (data.config) setBossConfig(data.config);
+      if (data.log) setBossLog(data.log);
+    } catch {
+      // non-blocking
+    }
+  }, []);
+
+  const updateBoss = async (patch: { autopilotEnabled?: boolean; killSwitch?: boolean }) => {
+    setBossSaving(true);
+    try {
+      const res = await fetch("/api/boss", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error("Failed");
+      const data = (await res.json()) as {
+        config: { autopilotEnabled: boolean; killSwitch: boolean };
+      };
+      setBossConfig(data.config);
+      showToast(
+        patch.killSwitch !== undefined
+          ? data.config.killSwitch
+            ? "Kill Switch ON — all auto-posting halted"
+            : "Kill Switch released"
+          : data.config.autopilotEnabled
+          ? "Boss Autopilot ON (configured channels only)"
+          : "Switched back to Approve Mode"
+      );
+      void fetchBoss();
+    } catch {
+      showToast("Could not update Boss Robot");
+    } finally {
+      setBossSaving(false);
+    }
+  };
+
   useEffect(() => {
     fetchBatches();
     fetchSources();
     fetchConnections();
-  }, [fetchBatches, fetchSources, fetchConnections]);
+    fetchBoss();
+  }, [fetchBatches, fetchSources, fetchConnections, fetchBoss]);
 
   const handleGenerate = async (nextOffset = 0) => {
     setGenerating(true);
@@ -1023,6 +1077,86 @@ export default function DashboardClient() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Boss Surveillance Robot Control Card */}
+            <section className="lg:col-span-2 rounded-[28px] bg-[#17181B] text-white p-5 sm:p-6 space-y-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 text-[#D9F05A]">
+                      <Bot className="h-4 w-4" />
+                    </span>
+                    <h2 className="text-base font-bold text-white">Boss Surveillance Robot</h2>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        bossConfig.killSwitch
+                          ? "bg-rose-500 text-white"
+                          : bossConfig.autopilotEnabled
+                          ? "bg-[#D9F05A] text-[#141517]"
+                          : "bg-[#C7BEFA] text-[#141517]"
+                      }`}
+                    >
+                      {bossConfig.killSwitch
+                        ? "KILLED / HALTED"
+                        : bossConfig.autopilotEnabled
+                        ? "AUTOPILOT ON"
+                        : "APPROVE MODE"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-white/65 max-w-2xl">
+                    Monitors every daily run through 5 safety gates (Humanizer, verified HTTPS links,
+                    Day N tracker, rate caps &amp; 7-day duplicate lock). Personal LinkedIn is blocked
+                    (`403`) and WhatsApp Channel stays 1-tap manual forever.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => updateBoss({ autopilotEnabled: !bossConfig.autopilotEnabled })}
+                    disabled={bossSaving}
+                    className={`rounded-full px-4 py-2 text-xs font-bold transition disabled:opacity-60 ${
+                      bossConfig.autopilotEnabled
+                        ? "bg-white text-[#141517] hover:bg-neutral-200"
+                        : "bg-[#D9F05A] text-[#141517] hover:bg-[#c8e044]"
+                    }`}
+                  >
+                    {bossConfig.autopilotEnabled ? "Switch to Approve Mode" : "Turn ON Autopilot"}
+                  </button>
+                  <button
+                    onClick={() => updateBoss({ killSwitch: !bossConfig.killSwitch })}
+                    disabled={bossSaving}
+                    className={`rounded-full px-4 py-2 text-xs font-bold transition disabled:opacity-60 ${
+                      bossConfig.killSwitch
+                        ? "bg-emerald-500 text-[#0b0f19] hover:bg-emerald-400"
+                        : "bg-rose-500/20 border border-rose-500/40 text-rose-200 hover:bg-rose-500/30"
+                    }`}
+                  >
+                    {bossConfig.killSwitch ? "Resume System" : "Emergency Kill Switch"}
+                  </button>
+                </div>
+              </div>
+
+              {bossLog.length > 0 && (
+                <div className="pt-3 border-t border-white/10 space-y-1.5">
+                  <p className="text-[11px] font-semibold text-white/60">Recent Boss Decisions</p>
+                  <ul className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                    {bossLog.slice(0, 6).map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2 text-[11px]"
+                      >
+                        <span className="text-white/90">
+                          <strong className="text-[#D9F05A]">{entry.channel}</strong> — {entry.reason}
+                        </span>
+                        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-white/70">
+                          {entry.decision}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+
             <section className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-5 space-y-3">
               <h2 className="text-sm font-semibold text-white flex items-center gap-2">
                 <Bell className="h-4 w-4 text-amber-300" />

@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { runDailyAgentPipeline, getLiveSources } from "@/lib/agents/boss";
+import { runBossSurveillance } from "@/lib/boss/supervisor";
 import { readVideoQueue, saveBatch, saveVideoQueue } from "@/lib/store";
 import type { DevengersOpportunity } from "@/lib/types";
 
@@ -201,12 +202,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Strictly Approve Notification Mode: generate & save batch + video for review only.
-  // NEVER call publishToChannel() from automated cron runs.
   const batch = await runDailyAgentPipeline(0);
   await saveBatch(batch);
 
-  const videoStatus = await maybeTriggerDailyVideo(batch.date).catch(() => "failed" as const);
+  const [videoStatus, bossReport] = await Promise.all([
+    maybeTriggerDailyVideo(batch.date).catch(() => "failed" as const),
+    runBossSurveillance(batch).catch(() => null),
+  ]);
 
   return NextResponse.json({
     batchId: batch.id,
@@ -214,6 +216,9 @@ export async function POST(req: NextRequest) {
     engine: batch.engine,
     itemCount: batch.items.length,
     videoStatus,
-    mode: "pending_approval",
+    bossMode: bossReport?.mode || "approve_only",
+    bossSummary: bossReport
+      ? { published: bossReport.published, blocked: bossReport.blocked, skipped: bossReport.skipped }
+      : null,
   });
 }

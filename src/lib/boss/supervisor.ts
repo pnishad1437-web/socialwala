@@ -1,0 +1,195 @@
+import crypto from "crypto";
+import { auditCopy } from "@/lib/humanizer";
+import { publishToChannel, type PublishableChannelId } from "@/lib/publishers";
+import {
+  appendBossLog,
+  readBossConfig,
+  updateBatchItem,
+  type BossLogEntry,
+} from "@/lib/store";
+import { sanitizeExternalUrl } from "@/lib/url";
+import type { ChannelId, DailyBatch } from "@/lib/types";
+
+const AUTO_PUBLISH_CHANNELS: ReadonlySet<string> = new Set<PublishableChannelId>([
+  "linkedin_devengers",
+  "linkedin_webhurry",
+  "x_personal",
+  "instagram_devengers",
+  "instagram_webhurry",
+]);
+
+function isAutoPublishChannel(channel: ChannelId): channel is PublishableChannelId {
+  return AUTO_PUBLISH_CHANNELS.has(channel);
+}
+
+function makeLog(
+  date: string,
+  channel: string,
+  decision: BossLogEntry["decision"],
+  checks: string[],
+  reason: string,
+  externalUrl?: string
+): BossLogEntry {
+  return {
+    id: `boss-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+    date,
+    channel,
+    decision,
+    checks,
+    reason,
+    externalUrl,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export async function runBossSurveillance(batch: DailyBatch): Promise<{
+  mode: "autopilot" | "approve_only" | "kill_switch";
+  published: number;
+  blocked: number;
+  skipped: number;
+  entries: BossLogEntry[];
+}> {
+  const config = await readBossConfig();
+  const envAutopilot = process.env.AUTOPILOT_MODE?.trim().toLowerCase() === "true";
+  const autopilotActive = (config.autopilotEnabled || envAutopilot) && !config.killSwitch;
+  const entries: BossLogEntry[] = [];
+
+  if (config.killSwitch) {
+    entries.push(
+      makeLog(
+        batch.date,
+        "all",
+        "blocked",
+        ["kill_switch:ACTIVE"],
+        "Emergency kill switch is ON — all automated publishing halted."
+      )
+    );
+    await appendBossLog(entries);
+    return { mode: "kill_switch", published: 0, blocked: 1, skipped: 0, entries };
+  }
+
+  if (!autopilotActive) {
+    entries.push(
+      makeLog(
+        batch.date,
+        "all",
+        "awaiting_approval",
+        ["mode:APPROVE_ONLY"],
+        "Autopilot is OFF — batch saved safely in Approve Queue."
+      )
+    );
+    await appendBossLog(entries);
+    return { mode: "approve_only", published: 0, blocked: 0, skipped: batch.items.length, entries };
+  }
+
+  let published = 0;
+  let blocked = 0;
+  let skipped = 0;
+
+  for (const item of batch.items) {
+    if (item.channel === "whatsapp_devengers") {
+      skipped++;
+      entries.push(
+        makeLog(
+          batch.date,
+          item.channel,
+          "skipped_manual",
+          ["ban_shield:ACTIVE"],
+          "WhatsApp Channel stays 1-tap manual to protect your number from bans."
+        )
+      );
+      continue;
+    }
+
+    if (!isAutoPublishChannel(item.channel)) {
+      skipped++;
+      continue;
+    }
+
+    const checks: string[] = [];
+    const audit = auditCopy(item.content);
+    if (!audit.clean) {
+      blocked++;
+      entries.push(
+        makeLog(
+          batch.date,
+          item.channel,
+          "blocked",
+          ["humanizer:FAIL"],
+          `Blocked robotic phrasing: ${audit.flagged.slice(0, 3).join(", ")}`
+        )
+      );
+      continue;
+    }
+    checks.push("humanizer:PASS");
+
+    const invalidLink = item.links.find((l) => !sanitizeExternalUrl(l.url));
+    if (invalidLink) {
+      blocked++;
+      entries.push(
+        makeLog(
+          batch.date,
+          item.channel,
+          "blocked",
+          [...checks, "urls:FAIL"],
+          `Blocked unsafe/invalid link on "${invalidLink.label}".`
+        )
+      );
+      continue;
+    }
+    checks.push("urls:PASS");
+
+    const hasDayTag = /\bDay\s+\d+\b/i.test(item.content);
+    checks.push(hasDayTag ? "day_tracker:PASS" : "day_tracker:WARN");
+
+    const idempotencyKey = `boss-${batch.date}-${item.channel}`;
+    const result = await publishToChannel({
+      channel: item.channel,
+      content: item.content,
+      idempotencyKey,
+      batchId: batch.id,
+      itemId: item.id,
+      dryRun: false,
+    });
+
+    if (result.status === "published") {
+      published++;
+      await updateBatchItem(batch.id, item.id, { status: "published" });
+      entries.push(
+        makeLog(
+          batch.date,
+          item.channel,
+          "auto_published",
+          [...checks, "rate_cap:PASS"],
+          "Passed all Boss gates and published via official API.",
+          result.externalUrl
+        )
+      );
+    } else if (result.status === "not_configured") {
+      skipped++;
+      entries.push(
+        makeLog(
+          batch.date,
+          item.channel,
+          "skipped_unconfigured",
+          checks,
+          `Waiting for env keys: ${(result.missingEnv || []).join(", ")}`
+        )
+      );
+    } else {
+      blocked++;
+      entries.push(
+        makeLog(
+          batch.date,
+          item.channel,
+          "failed",
+          checks,
+          result.message || "Blocked or rejected by official API safety guard."
+        )
+      );
+    }
+  }
+
+  await appendBossLog(entries);
+  return { mode: "autopilot", published, blocked, skipped, entries };
+}

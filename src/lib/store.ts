@@ -15,6 +15,8 @@ const REDIS_KEYS = {
   publishLog: "socialwala:publish_log",
   replyQueue: "socialwala:reply_queue",
   videoQueue: "socialwala:video_queue",
+  bossConfig: "socialwala:boss_config",
+  bossLog: "socialwala:boss_log",
 } as const;
 
 const DATA_DIR = path.join(process.cwd(), ".socialwala-data");
@@ -22,6 +24,8 @@ const BATCHES_FILE = path.join(DATA_DIR, "batches.json");
 const PUBLISH_LOG_FILE = path.join(DATA_DIR, "publish-log.json");
 const REPLY_QUEUE_FILE = path.join(DATA_DIR, "reply-queue.json");
 const VIDEO_QUEUE_FILE = path.join(DATA_DIR, "video-queue.json");
+const BOSS_CONFIG_FILE = path.join(DATA_DIR, "boss-config.json");
+const BOSS_LOG_FILE = path.join(DATA_DIR, "boss-log.json");
 
 let cachedRedis: Redis | null | undefined;
 
@@ -275,4 +279,92 @@ export async function saveVideoQueue(queue: AutoVideoQueue): Promise<AutoVideoQu
   await fs.writeFile(tmpPath, JSON.stringify(trimmed, null, 2), "utf-8");
   await fs.rename(tmpPath, VIDEO_QUEUE_FILE);
   return trimmed;
+}
+
+export interface BossConfig {
+  autopilotEnabled: boolean;
+  killSwitch: boolean;
+  updatedAt: string;
+}
+
+export interface BossLogEntry {
+  id: string;
+  date: string;
+  channel: string;
+  decision:
+    | "auto_published"
+    | "blocked"
+    | "skipped_unconfigured"
+    | "skipped_manual"
+    | "failed"
+    | "awaiting_approval";
+  checks: string[];
+  reason: string;
+  externalUrl?: string;
+  createdAt: string;
+}
+
+export async function readBossConfig(): Promise<BossConfig> {
+  const fallback: BossConfig = {
+    autopilotEnabled: false,
+    killSwitch: false,
+    updatedAt: new Date().toISOString(),
+  };
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const value = await redis.get<BossConfig>(REDIS_KEYS.bossConfig);
+      if (value && typeof value === "object") {
+        return {
+          autopilotEnabled: Boolean(value.autopilotEnabled),
+          killSwitch: Boolean(value.killSwitch),
+          updatedAt: value.updatedAt || fallback.updatedAt,
+        };
+      }
+    } catch {
+      return fallback;
+    }
+  }
+  try {
+    await ensureDir();
+    const raw = await fs.readFile(BOSS_CONFIG_FILE, "utf-8");
+    const parsed = JSON.parse(raw) as BossConfig;
+    return {
+      autopilotEnabled: Boolean(parsed?.autopilotEnabled),
+      killSwitch: Boolean(parsed?.killSwitch),
+      updatedAt: parsed?.updatedAt || fallback.updatedAt,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function saveBossConfig(patch: Partial<Pick<BossConfig, "autopilotEnabled" | "killSwitch">>): Promise<BossConfig> {
+  const current = await readBossConfig();
+  const next: BossConfig = {
+    autopilotEnabled: patch.autopilotEnabled ?? current.autopilotEnabled,
+    killSwitch: patch.killSwitch ?? current.killSwitch,
+    updatedAt: new Date().toISOString(),
+  };
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(REDIS_KEYS.bossConfig, next);
+    return next;
+  }
+  await ensureDir();
+  const tmpPath = `${BOSS_CONFIG_FILE}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(next, null, 2), "utf-8");
+  await fs.rename(tmpPath, BOSS_CONFIG_FILE);
+  return next;
+}
+
+export async function readBossLog(): Promise<BossLogEntry[]> {
+  return readArray<BossLogEntry>(REDIS_KEYS.bossLog, BOSS_LOG_FILE);
+}
+
+export async function appendBossLog(entries: BossLogEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  const existing = await readBossLog();
+  const next = [...entries, ...existing].slice(0, 100);
+  await writeArray(REDIS_KEYS.bossLog, BOSS_LOG_FILE, next);
 }
