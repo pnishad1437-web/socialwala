@@ -293,7 +293,8 @@ def generate_sfx_wavs(tmp_dir: Path) -> dict[str, Path]:
 _VOICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
 
 
-DEFAULT_FREE_ELEVENLABS_VOICE = "pNInz6obpgDQGcFmaJgB"  # Adam (premade, works on Free API)
+DEFAULT_FREE_ELEVENLABS_VOICE = "nPczCjzI2devNBz1zQrb"  # Brian (smooth premade multilingual v2 voice for Hinglish)
+BACKUP_FREE_ELEVENLABS_VOICE = "pNInz6obpgDQGcFmaJgB"   # Adam (premade backup)
 
 
 async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-IN-PrabhatNeural") -> str | None:
@@ -308,9 +309,9 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
     voice_id = re.sub(r"[^a-zA-Z0-9_-]", "", raw_voice_id)
 
     if api_key:
-        # Default directly to Adam (premade free API voice — avoids 402 library-voice retries)
-        candidates: list[str] = [DEFAULT_FREE_ELEVENLABS_VOICE]
-        if voice_id and _VOICE_ID_RE.match(voice_id) and voice_id != DEFAULT_FREE_ELEVENLABS_VOICE:
+        # Default directly to Brian (premade free API voice, crisp on eleven_multilingual_v2 Hinglish)
+        candidates: list[str] = [DEFAULT_FREE_ELEVENLABS_VOICE, BACKUP_FREE_ELEVENLABS_VOICE]
+        if voice_id and _VOICE_ID_RE.match(voice_id) and voice_id not in candidates:
             candidates.append(voice_id)
 
         for vid in candidates:
@@ -341,7 +342,13 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
                         audio = resp.read()
                         if len(audio) > 512:
                             out_path.write_bytes(audio)
-                            label = "custom" if vid == voice_id else "premade-adam"
+                            label = (
+                                "premade-brian"
+                                if vid == DEFAULT_FREE_ELEVENLABS_VOICE
+                                else "premade-adam"
+                                if vid == BACKUP_FREE_ELEVENLABS_VOICE
+                                else "custom"
+                            )
                             print(f"Voice OK: ElevenLabs {label} ({model_id}, {len(audio)} bytes)")
                             return f"elevenlabs:{label}"
                 except urllib.error.HTTPError as exc:
@@ -407,23 +414,23 @@ def speed_up_audio(src: Path, dst: Path, tempo: float = 1.18) -> Path:
 
 
 def build_natural_spoken_script(opp: dict, rank: int = 1) -> str:
-    """Clean, natural creator script with zero repetitive 'today' phrasing."""
+    """Natural, everyday Hinglish script (not over-Hindi, real Indian student vibe)."""
     cat = str(opp.get("category") or "").lower()
-    title = str(opp.get("title") or "this opening").strip()
-    org = str(opp.get("organizer") or "a verified team").strip()
+    title = str(opp.get("title") or "yeh opportunity").strip()
+    org = str(opp.get("organizer") or "top company").strip()
     loc = str(opp.get("location") or "online").strip()
     perk = str(opp.get("perk") or "").strip()
-    deadline = str(opp.get("deadline") or "soon").strip()
+    deadline = str(opp.get("deadline") or "jaldi").strip()
 
     if "hack" in cat or "quiz" in cat or "event" in cat or "comp" in cat:
         prize_part = (
-            f", with a chance to win {perk}"
+            f", jahan aap {perk} tak jeet sakte ho"
             if perk and not perk.lower().startswith(("ctc", "open", "full", "online"))
             else ""
         )
         return (
-            f"First up, we've got {title}, happening {loc}{prize_part}. "
-            f"Registration is free, so check it out before {deadline}."
+            f"Sabse pehle hai {title}, {loc} mein{prize_part}. "
+            f"Registration bilkul free hai, toh {deadline} se pehle check kar lena!"
         )
     if "intern" in cat or "intern" in title.lower():
         offer_part = (
@@ -431,20 +438,20 @@ def build_natural_spoken_script(opp: dict, rank: int = 1) -> str:
             if perk and not perk.lower().startswith(("ctc", "open"))
             else ""
         )
-        opener = "Next, there's an exciting internship" if rank == 2 else "Here's an exciting internship"
+        opener = "Next hai" if rank == 2 else "Ek aur badhiya"
         return (
-            f"{opener} at {org} for {title}, based in {loc}{offer_part}. "
-            f"Applications close on {deadline}."
+            f"{opener} {org} ki internship, {title} role ke liye, {loc} mein{offer_part}. "
+            f"Last date hai {deadline}!"
         )
     pkg_part = (
-        f", with a package of {perk}"
+        f", package {perk}"
         if perk and any(sym in perk for sym in ("₹", "$", "LPA", "USD", "INR"))
         else ""
     )
-    opener = "And finally, a job opportunity" if rank == 3 else "Next, a job opportunity"
+    opener = "Aur last mein hai job opening" if rank == 3 else "Next hai job opening"
     return (
-        f"{opener} for {title} at {org}, located in {loc}{pkg_part}. "
-        f"Don't miss the closing date!"
+        f"{opener} {title} ke liye, {org} mein, {loc}{pkg_part}. "
+        f"Deadline miss mat karna!"
     )
 
 
@@ -491,7 +498,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         hook_vo_raw = tmp_dir / "vo_hook_raw.mp3"
         hook_vo_fast = tmp_dir / "vo_hook.mp3"
         hook_has_vo = await synthesize_voice_mp3(
-            "Hey everyone! Here are today's top opportunities you shouldn't miss!",
+            "Hey guys! Aaj ke top three opportunities miss mat karna!",
             hook_vo_raw,
             edge_choice,
         )
@@ -572,7 +579,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         cta_vo_raw = tmp_dir / "vo_cta_raw.mp3"
         cta_vo_fast = tmp_dir / "vo_cta.mp3"
         cta_has_vo = await synthesize_voice_mp3(
-            "That's all for today! Follow for more daily opportunities.",
+            "Bas itna hi aaj ke liye! Daily opportunities ke liye follow kar lena.",
             cta_vo_raw,
             edge_choice,
         )
