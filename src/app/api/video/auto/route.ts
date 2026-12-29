@@ -86,7 +86,7 @@ async function dispatchFastVoxVideo(
   repo: string,
   ref: string,
   dayOffset: number
-): Promise<{ ok: boolean; title: string; date: string; message?: string }> {
+): Promise<{ ok: boolean; title: string; date: string; caption?: string; message?: string }> {
   const batch = await runDailyAgentPipeline(dayOffset);
   const track = dayOffset % 2 === 0 ? "opportunity" : "tool";
   const project = buildVideoProjectFromBatch(batch, track);
@@ -157,7 +157,21 @@ async function dispatchFastVoxVideo(
     };
   }
 
-  return { ok: true, title: project.youtubeTitle, date: batch.date };
+  const captionWithLinks = [
+    `Every student link you need today — save & open in Chrome:`,
+    ``,
+    `• Live Events & Hackathons: https://www.devengers.org/events`,
+    `• Daily DSA Challenge & 510+ Sheet: https://www.devengers.org/dsa`,
+    `• DevCircle Community: https://www.devengers.org/devcircle`,
+    `• Campus PYQs & Notes: https://www.devengers.org/campus`,
+    `• Project Gallery: https://www.devengers.org/gallery`,
+    `• Fresh Jobs & Internships: https://www.devengers.org/jobs`,
+    `• Free Private Tools: https://www.webhurry.com/tools`,
+    ``,
+    `#Devengers #DSA #Hackathons #TechJobs #Webhurry`,
+  ].join("\n");
+
+  return { ok: true, title: project.youtubeTitle, date: batch.date, caption: captionWithLinks };
 }
 
 export async function GET() {
@@ -275,8 +289,9 @@ export async function POST(req: NextRequest) {
       date: dispatched.date,
       dayOffset: nextOffset,
       title: dispatched.title,
-      style: "Illustration Reel · No Voice · ~13s",
+      style: "Meme & Illustration Reel · ~25s · Pop/Whoosh SFX",
       status: dispatched.ok ? "generating" : "idle",
+      caption: dispatched.caption,
       updatedAt: now,
     };
     await saveVideoQueue(queue);
@@ -306,8 +321,9 @@ export async function POST(req: NextRequest) {
     date: dispatched.date,
     dayOffset: nextOffset,
     title: dispatched.title,
-    style: "Illustration Reel · No Voice · ~13s",
+    style: "Meme & Illustration Reel · ~25s · Pop/Whoosh SFX",
     status: "generating",
+    caption: dispatched.caption,
     updatedAt: now,
   };
   await saveVideoQueue(queue);

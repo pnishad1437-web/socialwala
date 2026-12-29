@@ -214,6 +214,7 @@ export interface AutoVideoRecord {
   title: string;
   style: string;
   status: "idle" | "generating" | "ready" | "downloaded";
+  caption?: string;
   runId?: number;
   artifactId?: number;
   runUrl?: string;

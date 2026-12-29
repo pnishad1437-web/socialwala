@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   Loader2,
   RefreshCw,
@@ -26,6 +28,7 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
   const [configured, setConfigured] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [copiedCaption, setCopiedCaption] = useState(false);
   const prevStatusRef = useRef<string | null>(null);
 
   const loadStatus = useCallback(async (silent = false) => {
@@ -133,6 +136,33 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
     onNotify(perm === "granted" ? "You'll be notified when each video is ready!" : "Permission denied");
   };
 
+  const DEFAULT_CAPTION = [
+    "Every student link you need today — save & open in Chrome:",
+    "",
+    "• Live Events & Hackathons: https://www.devengers.org/events",
+    "• Daily DSA Challenge & 510+ Sheet: https://www.devengers.org/dsa",
+    "• DevCircle Community: https://www.devengers.org/devcircle",
+    "• Campus PYQs & Notes: https://www.devengers.org/campus",
+    "• Project Gallery: https://www.devengers.org/gallery",
+    "• Fresh Jobs & Internships: https://www.devengers.org/jobs",
+    "• Free Private Tools: https://www.webhurry.com/tools",
+    "",
+    "#Devengers #DSA #Hackathons #TechJobs #Webhurry",
+  ].join("\n");
+
+  const activeCaption = queue.current?.caption || DEFAULT_CAPTION;
+
+  const handleCopyCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(activeCaption);
+      setCopiedCaption(true);
+      onNotify("Caption with all links copied — ready to paste!");
+      setTimeout(() => setCopiedCaption(false), 2000);
+    } catch {
+      onNotify("Could not copy automatically — select text below.");
+    }
+  };
+
   const current = queue.current;
   const status = current?.status || "idle";
 
@@ -160,7 +190,7 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
               </h2>
               <p className="text-sm text-white/65 max-w-lg">
                 {current?.title ||
-                  "Fast editorial illustration reel (~13s) — zero AI voice, bold color blocks, smooth push-in zoom & music/SFX."}
+                  "Fast ~25.5s reel using your real uploaded posters & memes — direct apply links + pop-up, whoosh, hit & chime SFX (no AI voice)."}
               </p>
             </div>
 
@@ -216,6 +246,18 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
             )}
 
             <button
+              onClick={handleCopyCaption}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#141517] px-4 py-3 text-xs font-semibold hover:bg-neutral-100 transition"
+            >
+              {copiedCaption ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copiedCaption ? "Copied Links!" : "Copy Caption + Links"}
+            </button>
+
+            <button
               onClick={() => void loadStatus(false)}
               className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-4 py-3 text-xs font-medium text-white/80 hover:bg-white/10 transition"
             >
@@ -252,10 +294,24 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section className="lg:col-span-4 rounded-[24px] bg-white border border-black/5 p-5 space-y-2 shadow-sm">
           <p className="text-xs font-medium text-neutral-500">Active Auto Style</p>
-          <p className="text-lg font-semibold text-[#141517]">Editorial Illustration</p>
+          <p className="text-lg font-semibold text-[#141517]">Real Posters &amp; Memes</p>
           <p className="text-xs text-neutral-500">
-            Zero AI voice · Bold color blocks + 3-panel triptych · Fast ~13s cuts + music &amp; SFX
+            ~25.5s fast cuts · All 9 uploaded assets · Pop-up, whoosh, hit &amp; chime SFX · Zero AI voice
           </p>
+          <div className="pt-2 border-t border-neutral-100">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[11px] font-semibold text-[#141517]">Caption Links (Chrome Ready)</span>
+              <button
+                onClick={handleCopyCaption}
+                className="text-[11px] font-semibold text-indigo-600 hover:underline"
+              >
+                {copiedCaption ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl bg-neutral-100 p-2.5 text-[10px] leading-relaxed text-neutral-700 font-sans">
+              {activeCaption}
+            </pre>
+          </div>
         </section>
 
         <section className="lg:col-span-8 rounded-[24px] bg-white border border-black/5 p-5 space-y-3 shadow-sm">
