@@ -19,6 +19,39 @@ const PUBLIC_PATHS = new Set([
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  const isApiRoute = pathname.toLowerCase().startsWith("/api/");
+  const isStateChanging =
+    req.method === "POST" ||
+    req.method === "PATCH" ||
+    req.method === "PUT" ||
+    req.method === "DELETE";
+
+  if (isApiRoute && isStateChanging && pathname !== "/api/cron/daily") {
+    const secFetchSite = req.headers.get("sec-fetch-site")?.toLowerCase();
+    if (secFetchSite === "cross-site") {
+      return NextResponse.json(
+        { error: "Cross-site request blocked." },
+        { status: 403 }
+      );
+    }
+    const originHeader = req.headers.get("origin");
+    if (originHeader) {
+      try {
+        if (new URL(originHeader).origin !== req.nextUrl.origin) {
+          return NextResponse.json(
+            { error: "Invalid request origin." },
+            { status: 403 }
+          );
+        }
+      } catch {
+        return NextResponse.json(
+          { error: "Invalid request origin." },
+          { status: 403 }
+        );
+      }
+    }
+  }
+
   if (
     pathname.startsWith("/_next/") ||
     pathname === "/favicon.ico" ||

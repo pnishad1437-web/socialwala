@@ -626,8 +626,8 @@ export async function publishToChannel(params: PublishRequestParams): Promise<Pu
       });
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Network error calling official API.";
-    apiResult = { ok: false, error: message };
+    console.error(`publishToChannel(${params.channel}) network error:`, err);
+    apiResult = { ok: false, error: "Network error calling official API." };
   }
 
   if (!apiResult.ok) {

@@ -1,19 +1,39 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { resetAllTestData } from "@/lib/store";
 
 export const runtime = "nodejs";
 
 /**
- * Clears all old test batches, publish logs, and boss surveillance logs
- * so Socialwala starts fresh from Day 1 (11:59 PM IST reset).
- * Protected by middleware APP_PASSWORD authentication.
+ * Clears old test batches and boss surveillance logs (preserving publishLog by default
+ * so the 7-day duplicate lock & rate caps survive). Requires { confirm: "RESET" }.
+ * Protected by middleware APP_PASSWORD authentication + CSRF checks.
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
   try {
-    await resetAllTestData();
+    let body: { confirm?: unknown; clearPublishLog?: unknown } = {};
+    try {
+      body = (await req.json()) as { confirm?: unknown; clearPublishLog?: unknown };
+    } catch {
+      return NextResponse.json(
+        { error: 'Confirmation required. Send JSON body { "confirm": "RESET" }.' },
+        { status: 400 }
+      );
+    }
+
+    if (body?.confirm !== "RESET") {
+      return NextResponse.json(
+        { error: 'Confirmation required. Send JSON body { "confirm": "RESET" }.' },
+        { status: 400 }
+      );
+    }
+
+    const clearPublishLog = body.clearPublishLog === true;
+    await resetAllTestData({ clearPublishLog });
     return NextResponse.json({
       ok: true,
-      message: "All test data cleared. Ready for a fresh start tonight at 11:59 PM IST.",
+      message: clearPublishLog
+        ? "All test data and publish logs cleared. Ready for a fresh start."
+        : "Test batches and boss logs cleared (publishLog preserved for safety).",
     });
   } catch (err) {
     console.error("POST /api/reset failed:", err);

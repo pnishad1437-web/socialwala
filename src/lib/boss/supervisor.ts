@@ -3,7 +3,7 @@ import { auditCopy } from "@/lib/humanizer";
 import { publishToChannel, type PublishableChannelId } from "@/lib/publishers";
 import {
   appendBossLog,
-  readBossConfig,
+  readBossConfigStrict,
   updateBatchItem,
   type BossLogEntry,
 } from "@/lib/store";
@@ -48,10 +48,27 @@ export async function runBossSurveillance(batch: DailyBatch): Promise<{
   skipped: number;
   entries: BossLogEntry[];
 }> {
-  const config = await readBossConfig();
+  const entries: BossLogEntry[] = [];
+  let config;
+  try {
+    config = await readBossConfigStrict();
+  } catch (err) {
+    console.error("runBossSurveillance: readBossConfigStrict failed (failing closed):", err);
+    entries.push(
+      makeLog(
+        batch.date,
+        "all",
+        "blocked",
+        ["kill_switch:FAIL_CLOSED"],
+        "Boss config unavailable — failing closed and blocking all automated publishing."
+      )
+    );
+    await appendBossLog(entries);
+    return { mode: "kill_switch", published: 0, blocked: 1, skipped: 0, entries };
+  }
+
   const envAutopilot = process.env.AUTOPILOT_MODE?.trim().toLowerCase() === "true";
   const autopilotActive = (config.autopilotEnabled || envAutopilot) && !config.killSwitch;
-  const entries: BossLogEntry[] = [];
 
   if (config.killSwitch) {
     entries.push(

@@ -4,6 +4,7 @@ export function sanitizeExternalUrl(raw: string | undefined | null): string | nu
   if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return null;
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
       return parsed.toString();
     }

@@ -159,7 +159,7 @@ export const CAROUSEL_PALETTES: Record<CarouselPaletteId, CarouselPaletteDef> = 
     accentSoft: "rgba(255, 255, 255, 0.45)",
     headlineAccent: "#121212",
     headlineAccentItalic: false,
-    motifColor: "#FFFFFF",
+    motifColor: "#121212",
     pillBg: "#121212",
     pillText: "#C1EA08",
     pillBorder: "#121212",

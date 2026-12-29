@@ -44,6 +44,18 @@ def get_access_token(client_id: str, client_secret: str, refresh_token: str) -> 
     return token
 
 
+def truncate_clean(text: str, max_len: int) -> str:
+    text = " ".join(text.split()).strip()
+    if len(text) <= max_len:
+        return text
+    if max_len <= 1:
+        return text[:max_len]
+    cut = text[: max_len - 1].rsplit(" ", 1)[0].strip()
+    if not cut:
+        cut = text[: max_len - 1].strip()
+    return f"{cut}…"
+
+
 def build_metadata(scenes_path: Path, privacy: str) -> dict:
     # Day 1 = 2026-12-29
     day_one = datetime.date(2026, 12, 29)
@@ -52,26 +64,60 @@ def build_metadata(scenes_path: Path, privacy: str) -> dict:
 
     date_label = today.strftime("%B %d, %Y")
     items_lines: list[str] = []
+    default_tags = [
+        "Shorts",
+        "Devengers",
+        "Webhurry",
+        "TechJobs",
+        "Internships",
+        "Hackathons",
+        "Developers",
+    ]
+    tags = list(default_tags)
+    title = f"Day {day_num}: Top 3 Dev Opportunities ({date_label}) #Shorts"
 
     if scenes_path.is_file():
         try:
             payload = json.loads(scenes_path.read_text(encoding="utf-8"))
-            raw_items = payload.get("items") or payload.get("opportunities") or payload.get("scenes") or []
-            for idx, item in enumerate(raw_items[:3], start=1):
-                if not isinstance(item, dict):
-                    continue
-                label = str(item.get("title") or item.get("heading") or "").strip()
-                url = str(item.get("url") or item.get("link") or "").strip()
-                if label and url.startswith(("https://", "http://")):
-                    items_lines.append(f"{idx}. {label}\n   Apply: {url}")
-                elif label:
-                    items_lines.append(f"{idx}. {label}")
+            is_v2 = payload.get("schema") == "socialwala.video.v2"
+
+            if is_v2:
+                raw_title = str(payload.get("youtubeTitle") or "").strip()
+                if raw_title:
+                    title = truncate_clean(raw_title, 100)
+                raw_tags = payload.get("youtubeTags")
+                if isinstance(raw_tags, list):
+                    cleaned_tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+                    if cleaned_tags:
+                        tags = cleaned_tags[:15]
+                raw_scenes = payload.get("scenes") or []
+                for idx, scene in enumerate(raw_scenes[:5], start=1):
+                    if not isinstance(scene, dict):
+                        continue
+                    headline = str(scene.get("headline") or scene.get("title") or "").strip()
+                    body = str(scene.get("body") or "").strip()
+                    if headline and body:
+                        items_lines.append(f"{idx}. {headline} — {truncate_clean(body, 140)}")
+                    elif headline:
+                        items_lines.append(f"{idx}. {headline}")
+                    elif body:
+                        items_lines.append(f"{idx}. {truncate_clean(body, 140)}")
+            else:
+                raw_items = payload.get("items") or payload.get("opportunities") or payload.get("scenes") or []
+                for idx, item in enumerate(raw_items[:3], start=1):
+                    if not isinstance(item, dict):
+                        continue
+                    label = str(item.get("title") or item.get("heading") or "").strip()
+                    url = str(item.get("url") or item.get("link") or "").strip()
+                    if label and url.startswith(("https://", "http://")):
+                        items_lines.append(f"{idx}. {label}\n   Apply: {url}")
+                    elif label:
+                        items_lines.append(f"{idx}. {label}")
         except Exception as exc:
             print(f"Warning: could not parse {scenes_path} for description ({exc})", file=sys.stderr)
 
-    title = f"Day {day_num}: Top 3 Dev Opportunities ({date_label}) #Shorts"
     if len(title) > 100:
-        title = f"Day {day_num}: Top 3 Opportunities #Shorts"
+        title = truncate_clean(f"Day {day_num}: Top 3 Opportunities #Shorts", 100)
 
     desc_parts = [
         f"Day {day_num} — Top 3 developer opportunities for {date_label}:",
@@ -84,6 +130,7 @@ def build_metadata(scenes_path: Path, privacy: str) -> dict:
         [
             "More daily jobs, internships & hackathons: https://www.devengers.org",
             "Free on-device web tools: https://www.webhurry.com",
+            "Daily WhatsApp Channel: https://whatsapp.com/channel/0029Vb8m2ZzHAdNWqpVR9A25",
             "",
             "#Shorts #Devengers #Webhurry #Coding #Hackathons #Internships #TechJobs",
         ]
@@ -93,7 +140,7 @@ def build_metadata(scenes_path: Path, privacy: str) -> dict:
         "snippet": {
             "title": title,
             "description": "\n".join(desc_parts)[:5000],
-            "tags": ["Shorts", "Devengers", "Webhurry", "TechJobs", "Internships", "Hackathons", "Developers"],
+            "tags": tags,
             "categoryId": "28",  # Science & Technology
             "defaultLanguage": "en",
         },
@@ -149,7 +196,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Upload Socialwala MP4 to YouTube Shorts")
     parser.add_argument("--video", required=True, help="Path to rendered MP4 file")
     parser.add_argument("--scenes", default="out/scenes.json", help="Path to scenes JSON")
-    parser.add_argument("--privacy", default="unlisted", help="unlisted, public, or private")
+    parser.add_argument("--privacy", default="", help="unlisted, public, or private")
     args = parser.parse_args()
 
     client_id = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
@@ -180,8 +227,29 @@ def main() -> int:
                 fh.write(f"### YouTube Short Uploaded ({privacy})\n- URL: {url}\n- Title: {metadata['snippet']['title']}\n")
         return 0
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")[:500]
-        print(f"YouTube API HTTP {exc.code}: {body}", file=sys.stderr)
+        err_code = exc.code
+        err_status = ""
+        err_message = ""
+        try:
+            raw_body = exc.read().decode("utf-8", errors="replace")
+            parsed = json.loads(raw_body)
+            err_obj = parsed.get("error") if isinstance(parsed, dict) else None
+            if isinstance(err_obj, dict):
+                err_code = err_obj.get("code", exc.code)
+                err_status = str(err_obj.get("status", "")).strip()
+                err_message = str(err_obj.get("message", "")).strip()[:200]
+        except Exception:
+            pass
+        details = ", ".join(
+            part
+            for part in [
+                f"code={err_code}",
+                f"status={err_status}" if err_status else "",
+                f"message={err_message}" if err_message else "",
+            ]
+            if part
+        )
+        print(f"YouTube API HTTP {exc.code} ({details})", file=sys.stderr)
         return 1
     except Exception as exc:
         print(f"YouTube upload failed: {exc}", file=sys.stderr)

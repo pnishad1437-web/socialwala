@@ -35,6 +35,25 @@ export async function getLiveSources(): Promise<LiveSourcesSnapshot> {
   };
 }
 
+function getIstDateStr(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function clampText(text: string, maxLen: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  if (maxLen <= 1) return clean.slice(0, maxLen);
+  const sliced = clean.slice(0, maxLen - 1);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cut = lastSpace > 0 ? sliced.slice(0, lastSpace).trim() : sliced.trim();
+  return `${cut}…`;
+}
+
 function dayIndex(dateStr: string): number {
   const d = new Date(`${dateStr}T00:00:00Z`);
   return Math.floor(d.getTime() / 86400000);
@@ -44,7 +63,11 @@ function shortDeadline(iso: string | null): string {
   if (!iso) return "Open now";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "Open now";
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return d.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+  });
 }
 
 interface PipelineAIOutput {
@@ -64,13 +87,15 @@ interface PipelineAIOutput {
 }
 
 function buildDeterministicOutput(params: {
+  dayNum: number;
+  now: Date;
   jobs: DevengersOpportunity[];
   events: DevengersOpportunity[];
   devFeature: DevengersFeature;
   whTool: WebhurryTool;
   trend: TrendTopic;
 }): PipelineAIOutput {
-  const { jobs, events, devFeature, whTool, trend } = params;
+  const { dayNum: dayNumber, now, jobs, events, devFeature, whTool, trend } = params;
 
   const jobLines = jobs
     .map(
@@ -190,8 +215,8 @@ function buildDeterministicOutput(params: {
     },
   ];
 
-  const dayNumber = Math.max(1, dayIndex(new Date().toISOString().slice(0, 10)) - dayIndex("2026-12-29") + 1);
-  const formattedDate = new Date().toLocaleDateString("en-IN", {
+  const formattedDate = now.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -262,13 +287,27 @@ function buildDeterministicOutput(params: {
     `Forward this to a friend who's actively applying.`,
   ].join("\n");
 
-  const xBase = topJob
-    ? `Day ${dayNumber}: ${topJob.title} at ${topJob.organizer} (${topJob.location}).\n\nCloses ${shortDeadline(
-        topJob.regDeadline
-      )}.\nApply: ${topJob.destinationUrl}\n\nMore: https://www.devengers.org/jobs\n#TechJobs #Internships`
-    : `Day ${dayNumber}: Live tech jobs & hackathons updated on https://www.devengers.org/jobs #TechJobs #Devengers`;
+  const xPersonalPost = (() => {
+    if (!topJob) {
+      return clampText(
+        `Day ${dayNumber}: Live tech jobs & hackathons updated on https://www.devengers.org/jobs #TechJobs #Devengers`,
+        275
+      );
+    }
+    const urlPart = `\nApply: ${topJob.destinationUrl}`;
+    const footerPart = `\n\nMore: https://www.devengers.org/jobs\n#TechJobs #Internships`;
+    const prefix = `Day ${dayNumber}: ${topJob.title} at ${topJob.organizer} (${topJob.location}). Closes ${shortDeadline(
+      topJob.regDeadline
+    )}.`;
+    const fullWithFooter = `${prefix}${urlPart}${footerPart}`;
+    if (fullWithFooter.length <= 275) return fullWithFooter;
 
-  const xPersonalPost = xBase.length > 275 ? `${xBase.slice(0, 272)}...` : xBase;
+    const fullWithoutFooter = `${prefix}${urlPart}`;
+    if (fullWithoutFooter.length <= 275) return fullWithoutFooter;
+
+    const prefixBudget = Math.max(20, 275 - urlPart.length);
+    return `${clampText(prefix, prefixBudget)}${urlPart}`;
+  })();
 
   return {
     viralScoutHook: `High-save checklist + on-device privacy angle tied to today's trend: "${trend.title}".`,
@@ -281,7 +320,7 @@ function buildDeterministicOutput(params: {
     devengersCarouselSlides,
     webhurryCarouselSlides,
     videoHook: `${jobs.length} live tech roles and 1 browser tool worth bookmarking today.`,
-    youtubeTitle: `Free Private Tool (${whTool.name}) + Live Tech Jobs | Devengers`,
+    youtubeTitle: clampText(`Free Private Tool (${whTool.name}) + Live Tech Jobs | Devengers`, 100),
     videoScenes: [
       {
         time: "0:00-0:04",
@@ -315,20 +354,23 @@ function buildDeterministicOutput(params: {
 
 export async function runDailyAgentPipeline(offset = 0): Promise<DailyBatch> {
   const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10);
+  const dateStr = getIstDateStr(now);
+  const dayNum = Math.max(1, dayIndex(dateStr) - dayIndex("2026-12-29") + 1);
   const idx = dayIndex(dateStr) + Math.max(0, offset);
   const trace: AgentTraceStep[] = [];
 
   trace.push({
     agent: "Boss",
     status: "completed",
-    summary: `Started daily orchestration for ${dateStr} (Approve Notification mode enabled, personal LinkedIn excluded).`,
+    summary: `Started daily orchestration for ${dateStr} IST (Day ${dayNum}, Approve Notification mode enabled, personal LinkedIn excluded).`,
     timestamp: new Date().toISOString(),
   });
 
   const snapshot = await getLiveSources();
   const jobs = snapshot.jobs.slice(0, 3);
+  const jobIds = new Set(jobs.map((j) => j.id));
   const events = [...snapshot.featuredEvents, ...snapshot.events]
+    .filter((item) => !jobIds.has(item.id))
     .filter((item, pos, arr) => arr.findIndex((x) => x.id === item.id) === pos)
     .slice(0, 2);
   const devFeature = snapshot.devengersFeatures[idx % snapshot.devengersFeatures.length];
@@ -355,9 +397,12 @@ STRICT RULES:
 - Write like a sharp, helpful Indian tech senior — direct, concrete, zero fluff, zero meta instructions in captions.
 - NEVER use any of these banned phrases: ${BANNED_AI_PHRASES.join(", ")}.
 - NEVER connect or reference personal LinkedIn for posting.
+- Include the exact tracker label "Day ${dayNum}" near the start of each post.
 - Include the EXACT links provided below. Never invent fake URLs.
+- Use @webhurry.com and @devengers.org handles consistently.
 - Keep copy authentic, high save/share value.
-- X post MUST be <= 275 characters.
+- X post MUST be <= 275 characters and preserve the full apply URL intact (no carousel prompt — text + links only).
+- youtubeTitle MUST be <= 100 characters.
 - Return valid JSON matching the exact schema requested.
 
 TODAY'S DATA:
@@ -391,10 +436,15 @@ Return JSON with keys:
     }
   }
 
-  const output =
+  const rawOutput =
     aiOutput && engine === "gemini"
       ? aiOutput
-      : buildDeterministicOutput({ jobs, events, devFeature, whTool, trend });
+      : buildDeterministicOutput({ dayNum, now, jobs, events, devFeature, whTool, trend });
+
+  const output: PipelineAIOutput = {
+    ...rawOutput,
+    youtubeTitle: clampText(rawOutput.youtubeTitle || `Day ${dayNum}: Devengers Daily Drop`, 100),
+  };
 
   const combinedGeneratedCopy = [
     output.linkedinDevengersPost,
@@ -441,8 +491,7 @@ Return JSON with keys:
     ...events.map((e) => ({ label: e.title, url: e.destinationUrl })),
   ];
 
-  const dayNum = Math.max(1, dayIndex(dateStr) - dayIndex("2026-12-29") + 1);
-  const igDevCaption = `Day ${dayNum} — ${jobs.length} live tech openings + ${events.length} events + ${whTool.name} (free browser tool from @webhurry).\n\nDirect apply links are in bio and devengers.org/jobs.\n\n#Devengers #TechJobs #Internships #Hackathons #EngineeringStudents #FreeTools`;
+  const igDevCaption = `Day ${dayNum} — ${jobs.length} live tech openings + ${events.length} events + ${whTool.name} (free browser tool from @webhurry.com).\n\nDirect apply links are in bio and devengers.org/jobs.\n\n#Devengers #TechJobs #Internships #Hackathons #EngineeringStudents #FreeTools`;
   const igWhCaption = `Day ${dayNum} — Stop uploading resumes and IDs to random websites.\n\n${whTool.name} on Webhurry runs entirely in your browser — free, instant, no sign-up.\n\nOpen: ${whTool.url}\n\n#Webhurry #FreeTools #PDFTools #Privacy #Students`;
 
   const items: ChannelPostItem[] = [
@@ -505,14 +554,13 @@ Return JSON with keys:
       brand: "devengers",
       label: "X (Twitter) — Personal Account",
       scheduleSlot: "morning",
-      safetyMode: "official_api",
-      reusesCarouselFrom: "instagram_devengers",
+      safetyMode: "one_tap_share",
       title: "Daily Job / Internship Drop",
       content: output.xPersonalPost,
       hashtags: ["#TechJobs", "#Internships", "#Devengers"],
       links: jobs[0] ? [{ label: jobs[0].title, url: jobs[0].destinationUrl }] : [],
       viralScoutNote: "Hook-first <=280 char post built for bookmarks and reposts.",
-      contextAdapterNote: "Pairs with the Devengers Instagram carousel image set.",
+      contextAdapterNote: "Text + links only (no carousel) via safe 1-tap share.",
       status: "pending_approval",
       createdAt: ts,
       updatedAt: ts,

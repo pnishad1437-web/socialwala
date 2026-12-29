@@ -750,20 +750,22 @@ function drawStyledHeadline(
   const cleanText = (uppercase ? rawHeadline.toUpperCase() : rawHeadline).trim();
   if (!cleanText) return startY;
 
-  const rawWords = cleanText.split(/\s+/);
-  const accentIdx =
-    enableDualTone && rawWords.length >= 2 ? rawWords.length - 1 : -1;
-
-  const styledWords: StyledWord[] = rawWords.map((w, idx) => ({
-    text: w,
-    accent: idx === accentIdx,
-  }));
-
   const makeFont = (accent: boolean) => {
     const italic = accent && palette.headlineAccentItalic ? "italic " : "";
     const weight = palette.displayFont.includes("Anton") ? "400" : "900";
     return `${italic}${weight} ${fontSize}px ${palette.displayFont}`;
   };
+
+  const rawWords = cleanText.split(/\s+/);
+  const accentIdx =
+    enableDualTone && rawWords.length >= 2 ? rawWords.length - 1 : -1;
+
+  const styledWords: StyledWord[] = rawWords.flatMap((w, idx) => {
+    const isAccent = idx === accentIdx;
+    ctx.font = makeFont(isAccent);
+    const parts = splitLongToken(ctx, w, maxWidth);
+    return parts.map((p) => ({ text: p, accent: isAccent }));
+  });
 
   // Word-wrap while preserving accent flags
   const lines: StyledWord[][] = [];
@@ -779,10 +781,20 @@ function drawStyledHeadline(
     if (currentLine.length > 0 && currentW + spaceW + wordW > maxWidth) {
       lines.push(currentLine);
       if (lines.length >= maxLines) {
-        // Append ellipsis to last word on truncated final line
+        // Append ellipsis to last word on truncated final line, re-measuring to stay within maxWidth
         const lastLine = lines[lines.length - 1];
+        const prefixW = lastLine.slice(0, -1).reduce((acc, item, idx) => {
+          ctx.font = makeFont(item.accent);
+          return acc + ctx.measureText(item.text).width + (idx < lastLine.length - 1 ? ctx.measureText(" ").width : 0);
+        }, 0);
         const lastWord = lastLine[lastLine.length - 1];
-        lastWord.text = `${lastWord.text.replace(/[.,;:!?]+$/, "")}…`;
+        ctx.font = makeFont(lastWord.accent);
+        const base = lastWord.text.replace(/[.,;:!?]+$/, "");
+        let trimmed = base;
+        while (trimmed.length > 0 && prefixW + ctx.measureText(`${trimmed}…`).width > maxWidth) {
+          trimmed = trimmed.slice(0, -1).trimEnd();
+        }
+        lastWord.text = `${trimmed}…`;
         currentLine = [];
         break;
       }
@@ -992,7 +1004,7 @@ export async function renderSlideToCanvas(
       slide.headline || "",
       marginX,
       cursorY,
-      contentWidth - (mix.motif === "starburst" ? 80 : 0),
+      contentWidth - (mix.motif === "starburst" ? (isCover ? 220 : 140) : 0),
       headlineSize,
       headlineLineH,
       isCover ? 4 : 3,
@@ -1033,30 +1045,32 @@ export async function renderSlideToCanvas(
 
     if (mix.motif === "notebook-strip" && (isCover || bodyMaxH >= 200)) {
       // Torn lined-notebook paper panel + paperclip hint!
-      const stripH = Math.min(360, Math.max(220, bodyMaxH + 28));
-      drawNotebookStrip(ctx, marginX, bodyStartY, contentWidth, stripH);
+      const stripH = Math.min(360, Math.max(0, areaBottom - bodyStartY - chipSpace - 16));
+      if (stripH >= 120) {
+        drawNotebookStrip(ctx, marginX, bodyStartY, contentWidth, stripH);
 
-      if (slide.body && slide.body.trim()) {
-        ctx.save();
-        ctx.font = `600 31px ${palette.bodyFont}`;
-        ctx.fillStyle = "#18181B";
-        ctx.textBaseline = "top";
-        ctx.textAlign = "left";
-        const bodyLines = wrapTextLines(
-          ctx,
-          slide.body.trim(),
-          contentWidth - 130,
-          Math.max(2, Math.floor((stripH - 64) / 44))
-        );
-        let ly = bodyStartY + 40;
-        for (const line of bodyLines) {
-          if (line === "") ly += 18;
-          else {
-            ctx.fillText(line, marginX + 82, ly);
-            ly += 44;
+        if (slide.body && slide.body.trim()) {
+          ctx.save();
+          ctx.font = `600 31px ${palette.bodyFont}`;
+          ctx.fillStyle = "#18181B";
+          ctx.textBaseline = "top";
+          ctx.textAlign = "left";
+          const bodyLines = wrapTextLines(
+            ctx,
+            slide.body.trim(),
+            contentWidth - 130,
+            Math.max(2, Math.floor((stripH - 64) / 44))
+          );
+          let ly = bodyStartY + 40;
+          for (const line of bodyLines) {
+            if (line === "") ly += 18;
+            else {
+              ctx.fillText(line, marginX + 82, ly);
+              ly += 44;
+            }
           }
+          ctx.restore();
         }
-        ctx.restore();
       }
     } else if (isVerticalBar && !isCover) {
       // Signature Wavy Lime inner-slide layout: crisp thick left vertical bar

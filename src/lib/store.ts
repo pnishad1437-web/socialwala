@@ -346,6 +346,45 @@ export async function readBossConfig(): Promise<BossConfig> {
   }
 }
 
+export async function readBossConfigStrict(): Promise<BossConfig> {
+  const fallback: BossConfig = {
+    autopilotEnabled: false,
+    killSwitch: false,
+    updatedAt: new Date().toISOString(),
+  };
+  const redis = getRedis();
+  if (redis) {
+    const value = await redis.get<BossConfig>(REDIS_KEYS.bossConfig);
+    if (value === null || value === undefined) return fallback;
+    if (typeof value !== "object") {
+      throw new Error("Invalid boss config structure in Redis.");
+    }
+    return {
+      autopilotEnabled: Boolean(value.autopilotEnabled),
+      killSwitch: Boolean(value.killSwitch),
+      updatedAt: value.updatedAt || fallback.updatedAt,
+    };
+  }
+  try {
+    await ensureDir();
+    const raw = await fs.readFile(BOSS_CONFIG_FILE, "utf-8");
+    const parsed = JSON.parse(raw) as BossConfig;
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error("Invalid boss config JSON structure.");
+    }
+    return {
+      autopilotEnabled: Boolean(parsed.autopilotEnabled),
+      killSwitch: Boolean(parsed.killSwitch),
+      updatedAt: parsed.updatedAt || fallback.updatedAt,
+    };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+      return fallback;
+    }
+    throw err;
+  }
+}
+
 export async function saveBossConfig(patch: Partial<Pick<BossConfig, "autopilotEnabled" | "killSwitch">>): Promise<BossConfig> {
   const current = await readBossConfig();
   const next: BossConfig = {
@@ -378,13 +417,29 @@ export async function appendBossLog(entries: BossLogEntry[]): Promise<void> {
 }
 
 /**
- * Wipes test batches, publish logs, and boss surveillance logs
- * so Socialwala starts completely clean from tonight (11:59 PM IST).
+ * Wipes test batches and boss surveillance logs (preserving publishLog by default
+ * so the 7-day duplicate lock and daily rate caps survive) and appends an audit entry.
  */
-export async function resetAllTestData(): Promise<void> {
-  await Promise.all([
+export async function resetAllTestData(options?: { clearPublishLog?: boolean }): Promise<void> {
+  const clearPublishLog = options?.clearPublishLog === true;
+  const now = new Date().toISOString();
+  const auditEntry: BossLogEntry = {
+    id: `boss-reset-${Date.now()}`,
+    date: now.slice(0, 10),
+    channel: "all",
+    decision: "skipped_manual",
+    checks: [clearPublishLog ? "manual_reset:FULL" : "manual_reset:SAFE"],
+    reason: clearPublishLog
+      ? "Manual reset cleared batches, boss logs, and publish logs."
+      : "Manual reset cleared batches and boss logs (publishLog preserved for dedupe/rate-cap safety).",
+    createdAt: now,
+  };
+  const tasks: Promise<void>[] = [
     writeArray(REDIS_KEYS.batches, BATCHES_FILE, []),
-    writeArray(REDIS_KEYS.publishLog, PUBLISH_LOG_FILE, []),
-    writeArray(REDIS_KEYS.bossLog, BOSS_LOG_FILE, []),
-  ]);
+    writeArray(REDIS_KEYS.bossLog, BOSS_LOG_FILE, [auditEntry]),
+  ];
+  if (clearPublishLog) {
+    tasks.push(writeArray(REDIS_KEYS.publishLog, PUBLISH_LOG_FILE, []));
+  }
+  await Promise.all(tasks);
 }

@@ -525,7 +525,11 @@ export default function DashboardClient() {
 
     setResetting(true);
     try {
-      const res = await fetch("/api/reset", { method: "POST" });
+      const res = await fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: "RESET" }),
+      });
       if (!res.ok) throw new Error("Reset failed");
 
       try {
