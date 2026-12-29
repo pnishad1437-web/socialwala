@@ -7,6 +7,7 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Image as ImageIcon,
@@ -27,6 +28,13 @@ import CarouselStudio from "@/components/CarouselStudio";
 import ReplyQueue from "@/components/ReplyQueue";
 import SimpleVideoPage from "@/components/SimpleVideoPage";
 import { auditCopy } from "@/lib/humanizer";
+import {
+  SCHEDULE_BY_CHANNEL,
+  VIRAL_IST_SCHEDULE,
+  buildWhatsAppShareUrl,
+  buildXIntentUrl,
+  getLinkedInCompanyUrl,
+} from "@/lib/schedule";
 import { sanitizeExternalUrl } from "@/lib/url";
 import type {
   ApprovalStatus,
@@ -98,9 +106,9 @@ export default function DashboardClient() {
     Record<string, { status: string; message: string; missingEnv?: string[]; externalUrl?: string }>
   >({});
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, durationMs = 2600) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
+    setTimeout(() => setToast(null), durationMs);
   }, []);
 
   const fetchBatches = useCallback(async () => {
@@ -282,6 +290,27 @@ export default function DashboardClient() {
     setCopiedId(id);
     showToast("Copied to clipboard");
     setTimeout(() => setCopiedId(null), 1800);
+  };
+
+  const handleCopyAndOpen = async (
+    id: string,
+    text: string,
+    url: string,
+    toastMsg: string,
+    durationMs = 4500
+  ) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // Clipboard may be blocked in some browsers; still open target safely.
+    }
+    showToast(toastMsg, durationMs);
+    const safeUrl = sanitizeExternalUrl(url);
+    if (safeUrl) {
+      window.open(safeUrl, "_blank", "noopener,noreferrer");
+    }
   };
 
   const handlePublish = async (item: ChannelPostItem, dryRun: boolean) => {
@@ -553,6 +582,68 @@ export default function DashboardClient() {
             </div>
           ) : (
             <div className="space-y-4">
+              {/* Today's Viral IST Schedule Card */}
+              <section className="rounded-[24px] border border-black/5 bg-[#141517] text-white p-4 sm:p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#D9F05A] text-[#141517]">
+                      <Clock className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-bold text-white leading-tight">
+                        Today&apos;s Viral IST Schedule
+                      </h3>
+                      <p className="text-[11px] text-white/60">
+                        Optimal Indian tech &amp; student reach windows
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold">
+                    <span className="rounded-full bg-[#D9F05A] text-[#141517] px-2 py-0.5">
+                      Auto
+                    </span>
+                    <span className="rounded-full bg-[#C7BEFA] text-[#141517] px-2 py-0.5">
+                      1-Tap
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {VIRAL_IST_SCHEDULE.map((slot) => (
+                    <div
+                      key={slot.channel}
+                      className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#D9F05A]">
+                          {slot.timeIst}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            slot.mode === "auto"
+                              ? "bg-[#D9F05A] text-[#141517]"
+                              : "bg-[#C7BEFA] text-[#141517]"
+                          }`}
+                        >
+                          {slot.mode === "auto" ? "Auto" : "1-Tap"}
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-white">{slot.label}</p>
+                      <p className="text-[10px] leading-snug text-white/60">
+                        {slot.rationale}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <p className="rounded-xl bg-white/[0.06] px-3 py-2 text-[11px] text-white/75 leading-relaxed">
+                  <strong className="text-[#D9F05A]">LinkedIn mobile note:</strong>{" "}
+                  LinkedIn blocks external pre-filled company page composers, so 1-tap copies
+                  your exact text and opens the page — switch to the company page, tap{" "}
+                  <strong>Post</strong>, paste, and attach today&apos;s PDF carousel.
+                </p>
+              </section>
+
               {/* Batch Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#1f2a40] bg-[#111827] p-4">
                 <div>
@@ -600,7 +691,7 @@ export default function DashboardClient() {
                               {item.brand}
                             </span>
                             <span className="rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 uppercase">
-                              {item.scheduleSlot}
+                              {SCHEDULE_BY_CHANNEL[item.channel]?.timeIst || item.scheduleSlot}
                             </span>
                             <span
                               title={
@@ -799,16 +890,77 @@ export default function DashboardClient() {
                           )}
                           Copy
                         </button>
+                        {item.channel === "linkedin_devengers" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyAndOpen(
+                                item.id,
+                                item.content,
+                                getLinkedInCompanyUrl("devengers"),
+                                "Devengers text copied! In LinkedIn app, switch to Devengers → tap Post → Paste & attach today's PDF carousel.",
+                                5000
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 transition"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Copy &amp; Open Devengers
+                          </button>
+                        )}
+                        {item.channel === "linkedin_webhurry" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyAndOpen(
+                                item.id,
+                                item.content,
+                                getLinkedInCompanyUrl("webhurry"),
+                                "Webhurry text copied! In LinkedIn app, switch to Webhurry → tap Post → Paste & attach today's PDF carousel.",
+                                5000
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 transition"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Copy &amp; Open Webhurry
+                          </button>
+                        )}
+                        {item.channel === "x_personal" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyAndOpen(
+                                item.id,
+                                item.content,
+                                buildXIntentUrl(item.content, item.links),
+                                "X post copied (text + links only — no carousel). Opening X composer (trimmed to 280 chars if needed).",
+                                4000
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-500/40 bg-slate-700/30 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700/50 transition"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Open X (Text + Links Only)
+                          </button>
+                        )}
                         {item.channel === "whatsapp_devengers" && (
-                          <a
-                            href={`https://wa.me/?text=${encodeURIComponent(item.content)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300 hover:bg-emerald-500/20 transition"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyAndOpen(
+                                item.id,
+                                item.content,
+                                buildWhatsAppShareUrl(item.content),
+                                "WhatsApp drop copied (text only). Opening WhatsApp share.",
+                                3200
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition"
                           >
                             <MessageCircle className="h-3.5 w-3.5" />
-                            Open WA
-                          </a>
+                            Open WhatsApp (Text Only)
+                          </button>
                         )}
                         <button
                           onClick={() => {

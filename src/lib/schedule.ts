@@ -1,0 +1,157 @@
+import { sanitizeExternalUrl } from "@/lib/url";
+import type { ChannelId } from "@/lib/types";
+
+export type ScheduleMode = "auto" | "one_tap";
+
+export interface ViralIstScheduleEntry {
+  channel: ChannelId;
+  timeIst: string;
+  label: string;
+  mode: ScheduleMode;
+  rationale: string;
+  actionHint: string;
+  targetUrl?: string;
+}
+
+export const VIRAL_IST_SCHEDULE: ViralIstScheduleEntry[] = [
+  {
+    channel: "linkedin_devengers",
+    timeIst: "8:30 AM IST",
+    label: "LinkedIn — Devengers",
+    mode: "one_tap",
+    rationale: "Morning college/commute LinkedIn peak (Tue–Thu strongest)",
+    actionHint: "1-Tap Copy + Open Devengers Page",
+    targetUrl: "https://www.linkedin.com/company/devengers/",
+  },
+  {
+    channel: "linkedin_webhurry",
+    timeIst: "9:00 AM IST",
+    label: "LinkedIn — Webhurry",
+    mode: "one_tap",
+    rationale: "Staggered 30m after Devengers to avoid cannibalizing reach",
+    actionHint: "1-Tap Copy + Open Webhurry Page",
+    targetUrl: "https://www.linkedin.com/company/webhurry/",
+  },
+  {
+    channel: "whatsapp_devengers",
+    timeIst: "9:00 AM IST",
+    label: "WhatsApp — Devengers",
+    mode: "one_tap",
+    rationale: "Text-only morning opportunity drop",
+    actionHint: "Text Only Share",
+  },
+  {
+    channel: "instagram_devengers",
+    timeIst: "12:30 PM IST",
+    label: "Instagram — Devengers",
+    mode: "auto",
+    rationale: "Midday lunch/break carousel scroll",
+    actionHint: "Auto via Graph API / Carousel Studio",
+  },
+  {
+    channel: "instagram_webhurry",
+    timeIst: "1:00 PM IST",
+    label: "Instagram — Webhurry",
+    mode: "auto",
+    rationale: "Staggered midday tool carousel",
+    actionHint: "Auto via Graph API / Carousel Studio",
+  },
+  {
+    channel: "youtube_devengers",
+    timeIst: "5:30 PM IST",
+    label: "YouTube — Devengers Shorts",
+    mode: "auto",
+    rationale: "Auto-uploads ~1.5h before 6:30–9:30 PM IST Shorts peak so YouTube indexes in time",
+    actionHint: "Auto-render & upload",
+  },
+  {
+    channel: "x_personal",
+    timeIst: "8:30 PM IST",
+    label: "X — Personal",
+    mode: "one_tap",
+    rationale: "Text + links ONLY (no carousel) during peak evening tech X hours",
+    actionHint: "Text + Links Only",
+  },
+];
+
+export const SCHEDULE_BY_CHANNEL: Record<ChannelId, ViralIstScheduleEntry> =
+  Object.fromEntries(
+    VIRAL_IST_SCHEDULE.map((entry) => [entry.channel, entry])
+  ) as Record<ChannelId, ViralIstScheduleEntry>;
+
+function sanitizeLinkedInSlug(raw: string | undefined, fallback: string): string {
+  const cleaned = (raw || "").trim();
+  if (/^[a-zA-Z0-9-]+$/.test(cleaned)) {
+    return cleaned;
+  }
+  return fallback;
+}
+
+export function getLinkedInCompanyUrl(brand: "devengers" | "webhurry"): string {
+  const configured =
+    brand === "devengers"
+      ? process.env.NEXT_PUBLIC_LINKEDIN_DEVENGERS_ORG_ID
+      : process.env.NEXT_PUBLIC_LINKEDIN_WEBHURRY_ORG_ID;
+  const slug = sanitizeLinkedInSlug(configured, brand);
+  return (
+    sanitizeExternalUrl(`https://www.linkedin.com/company/${slug}/`) ||
+    `https://www.linkedin.com/company/${brand}/`
+  );
+}
+
+const X_MAX_CHARS = 280;
+
+export function buildXIntentUrl(
+  content: string,
+  links?: { label: string; url: string }[]
+): string {
+  const raw = (content || "").trim();
+
+  // Identify the primary safe link to preserve intact during truncation.
+  const firstProvidedLink = links
+    ?.map((l) => sanitizeExternalUrl(l.url))
+    .find((u): u is string => Boolean(u));
+  const matchedUrl = raw.match(/https?:\/\/[^\s)]+/)?.[0];
+  const primaryLink = firstProvidedLink || sanitizeExternalUrl(matchedUrl);
+
+  let tweetText = raw;
+
+  if (tweetText.length > X_MAX_CHARS) {
+    if (primaryLink && primaryLink.length < X_MAX_CHARS - 10) {
+      // Remove duplicate occurrence of the primary link from body before truncating.
+      const bodyWithoutLink = raw
+        .replace(primaryLink, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+      const suffix = `\n\n${primaryLink}`;
+      const budget = X_MAX_CHARS - suffix.length - 1; // 1 char for ellipsis
+      const truncatedBody = bodyWithoutLink.slice(0, Math.max(0, budget)).trimEnd();
+      tweetText = truncatedBody ? `${truncatedBody}…${suffix}` : primaryLink;
+    } else {
+      tweetText = `${raw.slice(0, X_MAX_CHARS - 1).trimEnd()}…`;
+    }
+  } else if (primaryLink && !tweetText.includes(primaryLink)) {
+    const suffix = `\n\n${primaryLink}`;
+    if (tweetText.length + suffix.length <= X_MAX_CHARS) {
+      tweetText = `${tweetText}${suffix}`;
+    } else {
+      const budget = X_MAX_CHARS - suffix.length - 1;
+      const truncatedBody = tweetText.slice(0, Math.max(0, budget)).trimEnd();
+      tweetText = truncatedBody ? `${truncatedBody}…${suffix}` : primaryLink;
+    }
+  }
+
+  return (
+    sanitizeExternalUrl(
+      `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`
+    ) || "https://x.com/intent/tweet"
+  );
+}
+
+export function buildWhatsAppShareUrl(content: string): string {
+  return (
+    sanitizeExternalUrl(
+      `https://wa.me/?text=${encodeURIComponent((content || "").trim())}`
+    ) || "https://wa.me/"
+  );
+}
