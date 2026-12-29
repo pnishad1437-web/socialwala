@@ -17,6 +17,7 @@ const REDIS_KEYS = {
   videoQueue: "socialwala:video_queue",
   bossConfig: "socialwala:boss_config",
   bossLog: "socialwala:boss_log",
+  seenOpportunities: "socialwala:seen_opportunities",
 } as const;
 
 const DATA_DIR = path.join(process.cwd(), ".socialwala-data");
@@ -26,6 +27,7 @@ const REPLY_QUEUE_FILE = path.join(DATA_DIR, "reply-queue.json");
 const VIDEO_QUEUE_FILE = path.join(DATA_DIR, "video-queue.json");
 const BOSS_CONFIG_FILE = path.join(DATA_DIR, "boss-config.json");
 const BOSS_LOG_FILE = path.join(DATA_DIR, "boss-log.json");
+const SEEN_FILE = path.join(DATA_DIR, "seen-opportunities.json");
 
 let cachedRedis: Redis | null | undefined;
 
@@ -416,9 +418,22 @@ export async function appendBossLog(entries: BossLogEntry[]): Promise<void> {
   await writeArray(REDIS_KEYS.bossLog, BOSS_LOG_FILE, next);
 }
 
+export async function readSeenOpportunities(): Promise<string[]> {
+  return readArray<string>(REDIS_KEYS.seenOpportunities, SEEN_FILE);
+}
+
+export async function appendSeenOpportunities(keys: string[]): Promise<void> {
+  const cleaned = keys.map((k) => k.trim().toLowerCase()).filter(Boolean);
+  if (cleaned.length === 0) return;
+  const existing = await readSeenOpportunities();
+  const deduped = Array.from(new Set([...cleaned, ...existing])).slice(0, 500);
+  await writeArray(REDIS_KEYS.seenOpportunities, SEEN_FILE, deduped);
+}
+
 /**
- * Wipes test batches and boss surveillance logs (preserving publishLog by default
- * so the 7-day duplicate lock and daily rate caps survive) and appends an audit entry.
+ * Wipes test batches, seen opportunities, and boss surveillance logs (preserving
+ * publishLog by default so the 7-day duplicate lock and daily rate caps survive)
+ * and appends an audit entry.
  */
 export async function resetAllTestData(options?: { clearPublishLog?: boolean }): Promise<void> {
   const clearPublishLog = options?.clearPublishLog === true;
@@ -430,12 +445,13 @@ export async function resetAllTestData(options?: { clearPublishLog?: boolean }):
     decision: "skipped_manual",
     checks: [clearPublishLog ? "manual_reset:FULL" : "manual_reset:SAFE"],
     reason: clearPublishLog
-      ? "Manual reset cleared batches, boss logs, and publish logs."
-      : "Manual reset cleared batches and boss logs (publishLog preserved for dedupe/rate-cap safety).",
+      ? "Manual reset cleared batches, seen list, boss logs, and publish logs."
+      : "Manual reset cleared batches, seen list, and boss logs (publishLog preserved for dedupe/rate-cap safety).",
     createdAt: now,
   };
   const tasks: Promise<void>[] = [
     writeArray(REDIS_KEYS.batches, BATCHES_FILE, []),
+    writeArray(REDIS_KEYS.seenOpportunities, SEEN_FILE, []),
     writeArray(REDIS_KEYS.bossLog, BOSS_LOG_FILE, [auditEntry]),
   ];
   if (clearPublishLog) {

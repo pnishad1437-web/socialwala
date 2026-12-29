@@ -4,6 +4,8 @@ import { fetchWebhurryTools } from "@/lib/fetchers/webhurry";
 import { fetchTrends } from "@/lib/fetchers/trends";
 import { callGeminiJson, isGeminiConfigured } from "@/lib/agents/gemini";
 import { BANNED_AI_PHRASES, auditCopy } from "@/lib/humanizer";
+import { appendSeenOpportunities, readSeenOpportunities } from "@/lib/store";
+import { sanitizeExternalUrl } from "@/lib/url";
 import type {
   AgentTraceStep,
   CarouselSlide,
@@ -352,6 +354,52 @@ function buildDeterministicOutput(params: {
   };
 }
 
+const PAID_FEE_RE =
+  /\b(registration\s*fee|entry\s*fee|paid\s*registration|ticket\s*price|pay\s*to\s*(?:register|join|apply|participate)|paid\s*course|paid\s*bootcamp|paid\s*webinar|paid\s*training|₹\s*[1-9]\d*\s*(?:fee|only|\/-)|rs\.?\s*[1-9]\d*\s*fee)\b/i;
+
+const VIRAL_KEYWORD_WEIGHTS: Array<[RegExp, number]> = [
+  [/\b(google|microsoft|amazon|meta|apple|nvidia|adobe|atlassian|uber|stripe|openai|github|flipkart|razorpay|zomato|swiggy|cred)\b/i, 5],
+  [/\b(hackathon|fellowship|scholarship|open[- ]source|gsoc|grant)\b/i, 4],
+  [/\b(intern|internship|stipend|prize|remote|global|quiz|competition|challenge)\b/i, 3],
+  [/\b(ai|ml|web|cloud|fullstack|backend|frontend|data|analyst|product|design|ui\/ux|marketing|content|operations|community|non[- ]tech)\b/i, 2],
+  [/\b(free|beginner|student|fresher)\b/i, 2],
+];
+
+function opportunitySeenKeys(item: DevengersOpportunity): string[] {
+  const keys = [`id:${item.id.trim().toLowerCase()}`];
+  const cleanUrl = sanitizeExternalUrl(item.destinationUrl);
+  if (cleanUrl) keys.push(`url:${cleanUrl.replace(/\/+$/, "").toLowerCase()}`);
+  return keys;
+}
+
+function isOpportunityExpired(deadline: string | undefined | null, todayIst: string): boolean {
+  if (!deadline) return false;
+  const raw = deadline.trim();
+  if (!raw || /rolling|tbd|open|soon/i.test(raw)) return false;
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return false;
+  return getIstDateStr(new Date(parsed)) < todayIst;
+}
+
+function isEligibleOpportunity(item: DevengersOpportunity, todayIst: string): boolean {
+  if (!item.title || item.title.trim().length < 4) return false;
+  if (!item.organizer || item.organizer.trim().length < 2) return false;
+  if (!sanitizeExternalUrl(item.destinationUrl)) return false;
+  if (isOpportunityExpired(item.regDeadline, todayIst)) return false;
+  const blob = `${item.title} ${item.organizer} ${item.category || ""} ${item.prizeDescription || ""} ${item.shortDescription || ""} ${item.tags || ""} ${item.location || ""}`;
+  if (PAID_FEE_RE.test(blob)) return false;
+  return true;
+}
+
+function viralHelpfulnessScore(item: DevengersOpportunity): number {
+  const blob = `${item.title} ${item.organizer} ${item.category || ""} ${item.prizeDescription || ""} ${item.shortDescription || ""} ${item.tags || ""} ${item.location || ""}`;
+  let score = 0;
+  for (const [re, weight] of VIRAL_KEYWORD_WEIGHTS) {
+    if (re.test(blob)) score += weight;
+  }
+  return score;
+}
+
 export async function runDailyAgentPipeline(offset = 0): Promise<DailyBatch> {
   const now = new Date();
   const dateStr = getIstDateStr(now);
@@ -366,13 +414,40 @@ export async function runDailyAgentPipeline(offset = 0): Promise<DailyBatch> {
     timestamp: new Date().toISOString(),
   });
 
-  const snapshot = await getLiveSources();
-  const jobs = snapshot.jobs.slice(0, 3);
+  const [snapshot, seenList] = await Promise.all([
+    getLiveSources(),
+    readSeenOpportunities(),
+  ]);
+  const seenSet = new Set(seenList.map((k) => k.toLowerCase()));
+
+  const filterFreshAndScore = (list: DevengersOpportunity[]) => {
+    const valid = list.filter((item) => isEligibleOpportunity(item, dateStr));
+    const unseen = valid.filter(
+      (item) => !opportunitySeenKeys(item).some((k) => seenSet.has(k))
+    );
+    const sorted = [...unseen].sort(
+      (a, b) => viralHelpfulnessScore(b) - viralHelpfulnessScore(a)
+    );
+    return {
+      picked: sorted,
+      filteredOut: list.length - valid.length,
+      repeatedOut: valid.length - unseen.length,
+    };
+  };
+
+  const jobPool = filterFreshAndScore(snapshot.jobs);
+  const jobs = jobPool.picked.slice(0, 3);
   const jobIds = new Set(jobs.map((j) => j.id));
-  const events = [...snapshot.featuredEvents, ...snapshot.events]
+
+  const combinedEvents = [...snapshot.featuredEvents, ...snapshot.events]
     .filter((item) => !jobIds.has(item.id))
-    .filter((item, pos, arr) => arr.findIndex((x) => x.id === item.id) === pos)
-    .slice(0, 2);
+    .filter((item, pos, arr) => arr.findIndex((x) => x.id === item.id) === pos);
+  const eventPool = filterFreshAndScore(combinedEvents);
+  const events = eventPool.picked.slice(0, 2);
+
+  // Persist chosen opportunity IDs/URLs immediately so future days never repeat them.
+  await appendSeenOpportunities([...jobs, ...events].flatMap(opportunitySeenKeys));
+
   const devFeature = snapshot.devengersFeatures[idx % snapshot.devengersFeatures.length];
   const whTool = snapshot.webhurryTools[idx % snapshot.webhurryTools.length];
   const trend = snapshot.trends[idx % snapshot.trends.length];
@@ -380,7 +455,7 @@ export async function runDailyAgentPipeline(offset = 0): Promise<DailyBatch> {
   trace.push({
     agent: "Manager",
     status: "completed",
-    summary: `Fetched ${snapshot.jobs.length} jobs, ${snapshot.events.length} events, ${snapshot.featuredEvents.length} featured from devengers.org; ${snapshot.webhurryTools.length} tools from webhurry.com; ${snapshot.trends.length} live trends.`,
+    summary: `Picked ${jobs.length} fresh viral jobs & ${events.length} events (blocked ${jobPool.filteredOut + eventPool.filteredOut} expired/paid/invalid & ${jobPool.repeatedOut + eventPool.repeatedOut} repeats); ${snapshot.webhurryTools.length} Webhurry tools; ${snapshot.trends.length} live trends.`,
     timestamp: new Date().toISOString(),
   });
 
@@ -398,6 +473,7 @@ STRICT RULES:
 - NEVER use any of these banned phrases: ${BANNED_AI_PHRASES.join(", ")}.
 - NEVER connect or reference personal LinkedIn for posting.
 - Include the exact tracker label "Day ${dayNum}" near the start of each post.
+- HARD RULES: NEVER promote expired opportunities, NEVER invent info, NEVER promote paid registration/course/entry fees (free opportunities only; paid stipends/salaries are great). Prioritize the most viral & helpful tech (and helpful non-tech) opportunities.
 - Include the EXACT links provided below. Never invent fake URLs.
 - Use @webhurry.com and @devengers.org handles consistently.
 - Keep copy authentic, high save/share value.
