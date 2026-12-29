@@ -25,6 +25,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 1080
@@ -292,62 +293,88 @@ def generate_sfx_wavs(tmp_dir: Path) -> dict[str, Path]:
 _VOICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
 
 
-def synthesize_elevenlabs_mp3(text: str, out_path: Path) -> bool:
-    """Optional cloned-voice TTS via ElevenLabs API (uses env secrets only)."""
+DEFAULT_FREE_ELEVENLABS_VOICE = "pNInz6obpgDQGcFmaJgB"  # Adam (premade, works on Free API)
+
+
+async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-IN-PrabhatNeural") -> str | None:
+    """
+    Permanent 3-layer voice fallback so a video NEVER renders silently:
+      1. Owner's configured ELEVENLABS_VOICE_ID
+      2. ElevenLabs free premade voice (Adam) on 402 paid_plan_required
+      3. Free Edge-TTS Indian English neural voice (+18% fast cadence)
+    """
     api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    # Strip any accidental invisible whitespace / line-separator characters (e.g. \u2028)
     raw_voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "")
     voice_id = re.sub(r"[^a-zA-Z0-9_-]", "", raw_voice_id)
-    if not api_key or not voice_id or not _VOICE_ID_RE.match(voice_id):
-        print(f"ElevenLabs skipped: missing/invalid key or voice_id (len={len(voice_id)})")
-        return False
 
-    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-    for model_id in ("eleven_multilingual_v2", "eleven_turbo_v2_5"):
-        payload = json.dumps({
-            "text": text,
-            "model_id": model_id,
-            "voice_settings": {
-                "stability": 0.45,
-                "similarity_boost": 0.80,
-                "style": 0.25,
-                "use_speaker_boost": True,
-            },
-        }).encode("utf-8")
+    if api_key:
+        candidates: list[str] = []
+        if voice_id and _VOICE_ID_RE.match(voice_id):
+            candidates.append(voice_id)
+        if DEFAULT_FREE_ELEVENLABS_VOICE not in candidates:
+            candidates.append(DEFAULT_FREE_ELEVENLABS_VOICE)
 
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            method="POST",
-            headers={
-                "xi-api-key": api_key,
-                "Content-Type": "application/json",
-                "Accept": "audio/mpeg",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                audio = resp.read()
-                if len(audio) > 512:
-                    out_path.write_bytes(audio)
-                    print(f"ElevenLabs OK ({model_id}, {len(audio)} bytes)")
-                    return True
-        except urllib.error.HTTPError as exc:
-            detail = ""
-            try:
-                detail = exc.read().decode("utf-8", errors="ignore")[:180].replace(api_key, "[redacted]")
-            except Exception:
-                pass
-            print(f"ElevenLabs HTTPError {exc.code} ({model_id}): {detail}")
-            if exc.code in (401, 403, 404):
-                break
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            print(f"ElevenLabs skipped ({model_id}): {type(exc).__name__}")
-            break
-    return False
+        for vid in candidates:
+            url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}"
+            for model_id in ("eleven_multilingual_v2", "eleven_turbo_v2_5"):
+                payload = json.dumps({
+                    "text": text,
+                    "model_id": model_id,
+                    "voice_settings": {
+                        "stability": 0.45,
+                        "similarity_boost": 0.80,
+                        "style": 0.25,
+                        "use_speaker_boost": True,
+                    },
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    url,
+                    data=payload,
+                    method="POST",
+                    headers={
+                        "xi-api-key": api_key,
+                        "Content-Type": "application/json",
+                        "Accept": "audio/mpeg",
+                    },
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=30) as resp:
+                        audio = resp.read()
+                        if len(audio) > 512:
+                            out_path.write_bytes(audio)
+                            label = "custom" if vid == voice_id else "premade-adam"
+                            print(f"Voice OK: ElevenLabs {label} ({model_id}, {len(audio)} bytes)")
+                            return f"elevenlabs:{label}"
+                except urllib.error.HTTPError as exc:
+                    detail = ""
+                    try:
+                        detail = exc.read().decode("utf-8", errors="ignore")[:160].replace(api_key, "[redacted]")
+                    except Exception:
+                        pass
+                    print(f"ElevenLabs HTTPError {exc.code} ({vid}/{model_id}): {detail}")
+                    if exc.code in (401, 403):
+                        break
+                    if exc.code == 402:
+                        # Skip straight to next voice candidate (e.g., free premade voice)
+                        break
+                except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                    print(f"ElevenLabs error ({vid}/{model_id}): {type(exc).__name__}")
+                    break
+
+    # Layer 3: Guaranteed free Edge-TTS fast neural voiceover
+    try:
+        comm = edge_tts.Communicate(text=text, voice=edge_voice, rate="+18%", pitch="+0Hz")
+        await comm.save(str(out_path))
+        if out_path.exists() and out_path.stat().st_size > 512:
+            print(f"Voice OK: Edge-TTS ({edge_voice} +18%, {out_path.stat().st_size} bytes)")
+            return f"edge-tts:{edge_voice}"
+    except Exception as exc:
+        print(f"Edge-TTS fallback failed: {type(exc).__name__}")
+
+    return None
 
 
-async def render_project(input_path: Path, output_path: Path, _voice: str) -> None:
+async def render_project(input_path: Path, output_path: Path, edge_voice: str) -> None:
     project = json.loads(input_path.read_text(encoding="utf-8"))
     music_enabled = bool(project.get("musicEnabled", True))
     sfx_enabled = bool(project.get("sfxEnabled", True))
@@ -383,15 +410,11 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
         cumulative = 0.0
         fps = 12  # Crisp snappy typewriter cadence, super fast encode
 
-        # Optional cloned voiceover via ElevenLabs (gracefully skipped if secrets aren't set)
-        use_elevenlabs = bool(
-            os.environ.get("ELEVENLABS_API_KEY", "").strip()
-            and os.environ.get("ELEVENLABS_VOICE_ID", "").strip()
-        )
-        if use_elevenlabs:
-            hook_vo = tmp_dir / "vo_hook.mp3"
-            if synthesize_elevenlabs_mp3("Most students miss number one. Three live tech drops today.", hook_vo):
-                voice_events.append((0.1, hook_vo))
+        # Permanent 3-layer voiceover: your ElevenLabs voice -> ElevenLabs Adam (free API) -> Edge-TTS (+18%)
+        edge_choice = edge_voice if edge_voice and edge_voice != "none" else "en-IN-PrabhatNeural"
+        hook_vo = tmp_dir / "vo_hook.mp3"
+        if await synthesize_voice_mp3("Most students miss number one. Three live tech drops today.", hook_vo, edge_choice):
+            voice_events.append((0.1, hook_vo))
 
         # 1. Hook (2.4s)
         hook_dir = tmp_dir / "seg_hook"
@@ -452,14 +475,13 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
                 sfx_events.append((cumulative + 0.12 + k * 0.14, "key"))
             sfx_events.append((cumulative + 1.55, "pop"))
             sfx_events.append((cumulative + 3.1, "ding"))
-            if use_elevenlabs:
-                opp_vo = tmp_dir / f"vo_opp_{rank}.mp3"
-                spoken = (
-                    f"Number {rank}. {opp.get('category', 'Opportunity')}: "
-                    f"{opp.get('title', '')} at {opp.get('organizer', '')}."
-                )
-                if synthesize_elevenlabs_mp3(spoken, opp_vo):
-                    voice_events.append((cumulative + 0.08, opp_vo))
+            opp_vo = tmp_dir / f"vo_opp_{rank}.mp3"
+            spoken = (
+                f"Number {rank}. {opp.get('category', 'Opportunity')}: "
+                f"{opp.get('title', '')} at {opp.get('organizer', '')}."
+            )
+            if await synthesize_voice_mp3(spoken, opp_vo, edge_choice):
+                voice_events.append((cumulative + 0.08, opp_vo))
             cumulative += 4.4
 
         # 3. Closing CTA (2.2s)
@@ -474,10 +496,9 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
         sfx_events.append((cumulative, "whoosh"))
         sfx_events.append((cumulative + 0.1, "hit"))
         sfx_events.append((cumulative + 0.25, "ding"))
-        if use_elevenlabs:
-            cta_vo = tmp_dir / "vo_cta.mp3"
-            if synthesize_elevenlabs_mp3("All three apply links are in the caption. Save this before deadlines.", cta_vo):
-                voice_events.append((cumulative + 0.08, cta_vo))
+        cta_vo = tmp_dir / "vo_cta.mp3"
+        if await synthesize_voice_mp3("All three apply links are in the caption. Save this before deadlines.", cta_vo, edge_choice):
+            voice_events.append((cumulative + 0.08, cta_vo))
         cumulative += 2.2
 
         # Concat all video segments
