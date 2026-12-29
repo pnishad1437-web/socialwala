@@ -38,7 +38,8 @@ export const VIRAL_IST_SCHEDULE: ViralIstScheduleEntry[] = [
     label: "WhatsApp — Devengers",
     mode: "one_tap",
     rationale: "Text-only morning opportunity drop",
-    actionHint: "Text Only Share",
+    actionHint: "Text Only · Open Devengers Channel",
+    targetUrl: "https://whatsapp.com/channel/0029Vb8m2ZzHAdNWqpVR9A25",
   },
   {
     channel: "instagram_devengers",
@@ -150,10 +151,12 @@ export function buildXIntentUrl(
   );
 }
 
-export function buildWhatsAppShareUrl(content: string): string {
+export const WHATSAPP_CHANNEL_URL =
+  "https://whatsapp.com/channel/0029Vb8m2ZzHAdNWqpVR9A25";
+
+export function buildWhatsAppShareUrl(_content: string): string {
   return (
-    sanitizeExternalUrl(
-      `https://wa.me/?text=${encodeURIComponent((content || "").trim())}`
-    ) || "https://wa.me/"
+    sanitizeExternalUrl(WHATSAPP_CHANNEL_URL) ||
+    "https://whatsapp.com/channel/0029Vb8m2ZzHAdNWqpVR9A25"
   );
 }

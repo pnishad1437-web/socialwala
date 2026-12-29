@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import CarouselStudio from "@/components/CarouselStudio";
 import DailyQuestBoard from "@/components/DailyQuestBoard";
+import { InstallAppBanner } from "@/components/InstallAppBanner";
 import ReplyQueue from "@/components/ReplyQueue";
 import SimpleVideoPage from "@/components/SimpleVideoPage";
 import { auditCopy } from "@/lib/humanizer";
@@ -478,7 +479,7 @@ export default function DashboardClient() {
         channel,
         content,
         buildWhatsAppShareUrl(content),
-        "WhatsApp drop copied (text only). Opening WhatsApp share.",
+        "Text copied! Opening Devengers WhatsApp Channel — just Paste & Send.",
         3200
       );
     } else if (channel === "x_personal") {
@@ -704,6 +705,7 @@ export default function DashboardClient() {
             </div>
           ) : (
             <div className="space-y-4">
+              <InstallAppBanner />
               <DailyQuestBoard
                 batch={activeBatch}
                 dayNumber={getDayNumber(activeBatch.date)}
@@ -1087,7 +1089,7 @@ export default function DashboardClient() {
                                 item.id,
                                 item.content,
                                 buildWhatsAppShareUrl(item.content),
-                                "WhatsApp drop copied (text only). Opening WhatsApp share.",
+                                "Text copied! Opening Devengers WhatsApp Channel — just Paste & Send.",
                                 3200
                               )
                             }
