@@ -85,9 +85,11 @@ export function InstallAppBanner() {
     <div className="mb-4 w-full rounded-2xl border-2 border-b-4 border-[#1B74E4] bg-[#EDF5FF] p-3.5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#141517] text-sm font-black text-[#D9F05A]">
-            S
-          </div>
+          <img
+            src="/icons/icon-192.png"
+            alt="Socialwala"
+            className="h-11 w-11 shrink-0 rounded-xl bg-black object-cover shadow-sm"
+          />
           <div className="min-w-0">
             <p className="truncate text-sm font-extrabold text-[#141517]">
               Install Socialwala App
