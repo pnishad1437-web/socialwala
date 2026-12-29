@@ -42,7 +42,7 @@ function shortDeadlineLabel(iso: string | null): string {
   if (!iso) return "Open now";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "Open now";
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "long" });
 }
 
 async function maybeTriggerDailyVideo(dateStr: string): Promise<"dispatched" | "skipped_existing" | "skipped_no_token" | "failed"> {
@@ -86,7 +86,19 @@ async function maybeTriggerDailyVideo(dateStr: string): Promise<"dispatched" | "
     if (!selectedRaw.some((s) => s.id === extra.id)) selectedRaw.push(extra);
   }
 
-  const ordered = selectedRaw.slice(0, 3).sort((a, b) => scoreViralAppeal(b) - scoreViralAppeal(a));
+  // Always put Events/Hackathons/Quizzes FIRST, Internship SECOND, and Job LAST
+  const typePriority = (item: DevengersOpportunity): number => {
+    const cat = (item.category || "").toLowerCase();
+    const isIntern = /intern/i.test(item.title) || /intern/i.test(item.jobType);
+    if (!isIntern && (cat.includes("hack") || cat.includes("quiz") || cat.includes("event") || cat.includes("comp"))) {
+      return 0;
+    }
+    if (isIntern) return 1;
+    return 2;
+  };
+  const ordered = selectedRaw
+    .slice(0, 3)
+    .sort((a, b) => typePriority(a) - typePriority(b) || scoreViralAppeal(b) - scoreViralAppeal(a));
   const opportunities = ordered.map((item) => ({
     category:
       /intern/i.test(item.title) || /intern/i.test(item.jobType)

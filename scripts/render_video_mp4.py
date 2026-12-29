@@ -464,10 +464,11 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
                     "text": text,
                     "model_id": model_id,
                     "voice_settings": {
-                        "stability": 0.55,
+                        "stability": 0.52,
                         "similarity_boost": 0.78,
                         "style": 0.15,
                         "use_speaker_boost": True,
+                        "speed": 1.12,
                     },
                 }).encode("utf-8")
                 req = urllib.request.Request(
@@ -509,7 +510,7 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
 
     # Clean, untouched Edge-TTS Indian English fallback (zero pitch shift / zero distortion)
     try:
-        comm = edge_tts.Communicate(text=text, voice="en-IN-PrabhatNeural", rate="+8%", pitch="+0Hz")
+        comm = edge_tts.Communicate(text=text, voice="en-IN-PrabhatNeural", rate="+14%", pitch="+0Hz")
         await comm.save(str(out_path))
         if out_path.exists() and out_path.stat().st_size > 512:
             print(f"Voice OK: Edge-TTS (en-IN-PrabhatNeural +8%, {out_path.stat().st_size} bytes)")
@@ -583,6 +584,29 @@ def humanize_perk_for_speech(perk: str) -> str:
     return raw.replace("USD", "dollars").replace("INR", "rupees").replace("/", " per ")
 
 
+_MONTH_ABBR = {
+    r"\bJan\b": "January",
+    r"\bFeb\b": "February",
+    r"\bMar\b": "March",
+    r"\bApr\b": "April",
+    r"\bJun\b": "June",
+    r"\bJul\b": "July",
+    r"\bAug\b": "August",
+    r"\bSep\b": "September",
+    r"\bSept\b": "September",
+    r"\bOct\b": "October",
+    r"\bNov\b": "November",
+    r"\bDec\b": "December",
+}
+
+
+def expand_month_names(text: str) -> str:
+    out = str(text or "").strip()
+    for pat, full in _MONTH_ABBR.items():
+        out = re.sub(pat, full, out, flags=re.I)
+    return out
+
+
 def build_natural_spoken_script(opp: dict, rank: int = 1) -> str:
     """Natural Indian English script strictly synced to on-screen rank (01/02/03)."""
     cat = str(opp.get("category") or "").lower()
@@ -590,7 +614,7 @@ def build_natural_spoken_script(opp: dict, rank: int = 1) -> str:
     org = str(opp.get("organizer") or "a top team").strip()
     loc = str(opp.get("location") or "online").strip()
     spoken_perk = humanize_perk_for_speech(str(opp.get("perk") or ""))
-    deadline = str(opp.get("deadline") or "soon").strip()
+    deadline = expand_month_names(str(opp.get("deadline") or "soon"))
 
     openers = {1: "First up", 2: "Second", 3: "And finally"}
     lead = openers.get(rank, f"Number {rank}")
