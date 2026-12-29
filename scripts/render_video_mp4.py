@@ -406,46 +406,45 @@ def speed_up_audio(src: Path, dst: Path, tempo: float = 1.18) -> Path:
     return src
 
 
-def build_natural_spoken_script(opp: dict) -> str:
-    """Energetic, conversational creator script tailored by opportunity type."""
+def build_natural_spoken_script(opp: dict, rank: int = 1) -> str:
+    """Clean, natural creator script with zero repetitive 'today' phrasing."""
     cat = str(opp.get("category") or "").lower()
     title = str(opp.get("title") or "this opening").strip()
-    org = str(opp.get("organizer") or "").strip()
+    org = str(opp.get("organizer") or "a verified team").strip()
     loc = str(opp.get("location") or "online").strip()
     perk = str(opp.get("perk") or "").strip()
     deadline = str(opp.get("deadline") or "soon").strip()
 
     if "hack" in cat or "quiz" in cat or "event" in cat or "comp" in cat:
         prize_part = (
-            f"You can win up to {perk}, "
+            f", with a chance to win {perk}"
             if perk and not perk.lower().startswith(("ctc", "open", "full", "online"))
             else ""
         )
         return (
-            f"Today's hackathon is {title}! "
-            f"{prize_part}happening {loc}, with free registration. "
-            f"Hurry up, deadline is {deadline}!"
+            f"First up, we've got {title}, happening {loc}{prize_part}. "
+            f"Registration is free, so check it out before {deadline}."
         )
     if "intern" in cat or "intern" in title.lower():
-        perk_part = (
-            f"Offering {perk}. "
+        offer_part = (
+            f", offering {perk}"
             if perk and not perk.lower().startswith(("ctc", "open"))
             else ""
         )
-        at_org = f" at {org}" if org else ""
+        opener = "Next, there's an exciting internship" if rank == 2 else "Here's an exciting internship"
         return (
-            f"Today's internship is {title}{at_org}, {loc}! "
-            f"{perk_part}Apply fast before {deadline}!"
+            f"{opener} at {org} for {title}, based in {loc}{offer_part}. "
+            f"Applications close on {deadline}."
         )
-    perk_part = (
-        f"Pay is {perk}. "
+    pkg_part = (
+        f", with a package of {perk}"
         if perk and any(sym in perk for sym in ("₹", "$", "LPA", "USD", "INR"))
         else ""
     )
-    at_org = f" at {org}" if org else ""
+    opener = "And finally, a job opportunity" if rank == 3 else "Next, a job opportunity"
     return (
-        f"Today's job is {title}{at_org}, {loc}! "
-        f"{perk_part}Hurry up, closes {deadline}!"
+        f"{opener} for {title} at {org}, located in {loc}{pkg_part}. "
+        f"Don't miss the closing date!"
     )
 
 
@@ -492,7 +491,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         hook_vo_raw = tmp_dir / "vo_hook_raw.mp3"
         hook_vo_fast = tmp_dir / "vo_hook.mp3"
         hook_has_vo = await synthesize_voice_mp3(
-            "Here are three live opportunities you shouldn't miss today!",
+            "Hey everyone! Here are today's top opportunities you shouldn't miss!",
             hook_vo_raw,
             edge_choice,
         )
@@ -503,7 +502,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
 
         hook_dir = tmp_dir / "seg_hook"
         hook_dir.mkdir()
-        hook_text = "3 live drops\nyou shouldn't miss today."
+        hook_text = "Top opportunities\nyou shouldn't miss!"
         hook_frames = max(12, int(round(hook_dur * fps)))
         for f_idx in range(hook_frames):
             frac = min(1.0, (f_idx + 1) / max(1, hook_frames - 6))
@@ -547,7 +546,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             # 2b. Synthesize & speed up this opportunity's natural creator voiceover FIRST
             opp_vo_raw = tmp_dir / f"vo_opp_{rank}_raw.mp3"
             opp_vo_fast = tmp_dir / f"vo_opp_{rank}.mp3"
-            spoken = build_natural_spoken_script(opp)
+            spoken = build_natural_spoken_script(opp, rank)
             opp_has_vo = await synthesize_voice_mp3(spoken, opp_vo_raw, edge_choice)
             opp_audio_path = speed_up_audio(opp_vo_raw, opp_vo_fast, 1.18) if opp_has_vo else None
             det_dur = max(4.2, (ffprobe_duration(opp_audio_path) + 0.30)) if opp_audio_path else 4.6
@@ -573,7 +572,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         cta_vo_raw = tmp_dir / "vo_cta_raw.mp3"
         cta_vo_fast = tmp_dir / "vo_cta.mp3"
         cta_has_vo = await synthesize_voice_mp3(
-            "All three apply links are in the caption. Save this before deadlines!",
+            "That's all for today! Follow for more daily opportunities.",
             cta_vo_raw,
             edge_choice,
         )
