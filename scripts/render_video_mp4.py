@@ -373,6 +373,82 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
     return None
 
 
+def ffprobe_duration(path: Path) -> float:
+    try:
+        res = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", str(path),
+            ],
+            check=True, capture_output=True, text=True,
+        )
+        return max(0.5, float(res.stdout.strip()))
+    except Exception:
+        return 3.5
+
+
+def speed_up_audio(src: Path, dst: Path, tempo: float = 1.18) -> Path:
+    """Speed up voiceover cleanly (zero pitch chipmunk effect) and return path."""
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", str(src),
+                "-af", f"atempo={tempo:.2f}",
+                "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "3",
+                str(dst),
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if dst.exists() and dst.stat().st_size > 512:
+            return dst
+    except Exception:
+        pass
+    return src
+
+
+def build_natural_spoken_script(opp: dict) -> str:
+    """Energetic, conversational creator script tailored by opportunity type."""
+    cat = str(opp.get("category") or "").lower()
+    title = str(opp.get("title") or "this opening").strip()
+    org = str(opp.get("organizer") or "").strip()
+    loc = str(opp.get("location") or "online").strip()
+    perk = str(opp.get("perk") or "").strip()
+    deadline = str(opp.get("deadline") or "soon").strip()
+
+    if "hack" in cat or "quiz" in cat or "event" in cat or "comp" in cat:
+        prize_part = (
+            f"You can win up to {perk}, "
+            if perk and not perk.lower().startswith(("ctc", "open", "full", "online"))
+            else ""
+        )
+        return (
+            f"Today's hackathon is {title}! "
+            f"{prize_part}happening {loc}, with free registration. "
+            f"Hurry up, deadline is {deadline}!"
+        )
+    if "intern" in cat or "intern" in title.lower():
+        perk_part = (
+            f"Offering {perk}. "
+            if perk and not perk.lower().startswith(("ctc", "open"))
+            else ""
+        )
+        at_org = f" at {org}" if org else ""
+        return (
+            f"Today's internship is {title}{at_org}, {loc}! "
+            f"{perk_part}Apply fast before {deadline}!"
+        )
+    perk_part = (
+        f"Pay is {perk}. "
+        if perk and any(sym in perk for sym in ("₹", "$", "LPA", "USD", "INR"))
+        else ""
+    )
+    at_org = f" at {org}" if org else ""
+    return (
+        f"Today's job is {title}{at_org}, {loc}! "
+        f"{perk_part}Hurry up, closes {deadline}!"
+    )
+
+
 async def render_project(input_path: Path, output_path: Path, edge_voice: str) -> None:
     project = json.loads(input_path.read_text(encoding="utf-8"))
     music_enabled = bool(project.get("musicEnabled", True))
@@ -409,17 +485,26 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         cumulative = 0.0
         fps = 12  # Crisp snappy typewriter cadence, super fast encode
 
-        # Permanent 3-layer voiceover: your ElevenLabs voice -> ElevenLabs Adam (free API) -> Edge-TTS (+18%)
+        # Permanent 3-layer voiceover: Adam -> custom ElevenLabs -> Edge-TTS (+18%)
         edge_choice = edge_voice if edge_voice and edge_voice != "none" else "en-IN-PrabhatNeural"
-        hook_vo = tmp_dir / "vo_hook.mp3"
-        if await synthesize_voice_mp3("Most students miss number one. Three live tech drops today.", hook_vo, edge_choice):
-            voice_events.append((0.1, hook_vo))
 
-        # 1. Hook (2.4s)
+        # 1. Hook — synthesize & speed up FIRST so video matches real voice duration (ZERO double voice!)
+        hook_vo_raw = tmp_dir / "vo_hook_raw.mp3"
+        hook_vo_fast = tmp_dir / "vo_hook.mp3"
+        hook_has_vo = await synthesize_voice_mp3(
+            "Here are three live opportunities you shouldn't miss today!",
+            hook_vo_raw,
+            edge_choice,
+        )
+        hook_audio_path = speed_up_audio(hook_vo_raw, hook_vo_fast, 1.18) if hook_has_vo else None
+        hook_dur = (ffprobe_duration(hook_audio_path) + 0.25) if hook_audio_path else 2.6
+        if hook_audio_path:
+            voice_events.append((0.08, hook_audio_path))
+
         hook_dir = tmp_dir / "seg_hook"
         hook_dir.mkdir()
-        hook_text = "Most students miss #1.\n3 viral drops live today."
-        hook_frames = int(2.4 * fps)
+        hook_text = "3 live drops\nyou shouldn't miss today."
+        hook_frames = max(12, int(round(hook_dur * fps)))
         for f_idx in range(hook_frames):
             frac = min(1.0, (f_idx + 1) / max(1, hook_frames - 6))
             shown = hook_text[: max(1, int(round(len(hook_text) * frac)))]
@@ -428,17 +513,19 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         encode_sequence_to_mp4(hook_dir, fps, hook_mp4)
         segment_paths.append(hook_mp4)
         sfx_events.append((0.0, "hit"))
-        for k in range(2, 16, 2):
-            sfx_events.append((0.15 + k * 0.08, "key"))
-        cumulative += 2.4
+        for k in range(2, 12, 2):
+            if 0.12 + k * 0.08 < hook_dur - 0.2:
+                sfx_events.append((0.12 + k * 0.08, "key"))
+        cumulative += hook_dur
 
-        # 2. Three-part countdown: Suspense -> Typewriter Reveal + Details
+        # 2. Three-part countdown: Suspense -> Typewriter Reveal + Details (duration strictly synced to voice!)
         for idx, opp in enumerate(opportunities):
             rank = idx + 1
             pal = PART_PALETTES[idx % len(PART_PALETTES)]
             sticker_rel = stickers[idx % len(stickers)]
 
-            # 2a. Suspense card (1.8s)
+            # 2a. Quick punchy suspense card (1.3s — tight, no dead air!)
+            susp_dur = 1.3
             susp_dir = tmp_dir / f"seg_susp_{rank}"
             susp_dir.mkdir()
             susp_img = draw_suspense_frame(
@@ -447,7 +534,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
                 f"{opp.get('location') or 'Online'} • {opp.get('perk') or 'Verified'}",
                 pal,
             )
-            susp_frames = int(1.8 * fps)
+            susp_frames = max(8, int(round(susp_dur * fps)))
             for f_idx in range(susp_frames):
                 susp_img.save(susp_dir / f"frame_{f_idx:04d}.png")
             susp_mp4 = tmp_dir / f"seg_susp_{rank}.mp4"
@@ -455,14 +542,21 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             segment_paths.append(susp_mp4)
             sfx_events.append((cumulative, "whoosh"))
             sfx_events.append((cumulative + 0.08, "hit"))
-            cumulative += 1.8
+            cumulative += susp_dur
 
-            # 2b. Typewriter reveal + details (4.4s)
+            # 2b. Synthesize & speed up this opportunity's natural creator voiceover FIRST
+            opp_vo_raw = tmp_dir / f"vo_opp_{rank}_raw.mp3"
+            opp_vo_fast = tmp_dir / f"vo_opp_{rank}.mp3"
+            spoken = build_natural_spoken_script(opp)
+            opp_has_vo = await synthesize_voice_mp3(spoken, opp_vo_raw, edge_choice)
+            opp_audio_path = speed_up_audio(opp_vo_raw, opp_vo_fast, 1.18) if opp_has_vo else None
+            det_dur = max(4.2, (ffprobe_duration(opp_audio_path) + 0.30)) if opp_audio_path else 4.6
+
             det_dir = tmp_dir / f"seg_det_{rank}"
             det_dir.mkdir()
-            det_frames = int(4.4 * fps)
+            det_frames = max(24, int(round(det_dur * fps)))
             for f_idx in range(det_frames):
-                prog = min(1.0, (f_idx + 1) / max(1, det_frames - 10))
+                prog = min(1.0, (f_idx + 1) / max(1, int(det_frames * 0.72)))
                 draw_detail_typed_frame(rank, opp, pal, prog, cursor_on=(f_idx % 4 < 2), sticker_rel=sticker_rel).save(
                     det_dir / f"frame_{f_idx:04d}.png"
                 )
@@ -470,24 +564,26 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             encode_sequence_to_mp4(det_dir, fps, det_mp4)
             segment_paths.append(det_mp4)
             sfx_events.append((cumulative, "pop"))
-            for k in range(1, 18, 2):
-                sfx_events.append((cumulative + 0.12 + k * 0.14, "key"))
-            sfx_events.append((cumulative + 1.55, "pop"))
-            sfx_events.append((cumulative + 3.1, "ding"))
-            opp_vo = tmp_dir / f"vo_opp_{rank}.mp3"
-            spoken = (
-                f"Number {rank}. {opp.get('category', 'Opportunity')}: "
-                f"{opp.get('title', '')} at {opp.get('organizer', '')}."
-            )
-            if await synthesize_voice_mp3(spoken, opp_vo, edge_choice):
-                voice_events.append((cumulative + 0.08, opp_vo))
-            cumulative += 4.4
+            sfx_events.append((cumulative + det_dur * 0.65, "ding"))
+            if opp_audio_path:
+                voice_events.append((cumulative + 0.08, opp_audio_path))
+            cumulative += det_dur
 
-        # 3. Closing CTA (2.2s)
+        # 3. Closing CTA — strictly synced to its voiceover!
+        cta_vo_raw = tmp_dir / "vo_cta_raw.mp3"
+        cta_vo_fast = tmp_dir / "vo_cta.mp3"
+        cta_has_vo = await synthesize_voice_mp3(
+            "All three apply links are in the caption. Save this before deadlines!",
+            cta_vo_raw,
+            edge_choice,
+        )
+        cta_audio_path = speed_up_audio(cta_vo_raw, cta_vo_fast, 1.18) if cta_has_vo else None
+        cta_dur = max(2.4, (ffprobe_duration(cta_audio_path) + 0.35)) if cta_audio_path else 2.4
+
         cta_dir = tmp_dir / "seg_cta"
         cta_dir.mkdir()
         cta_img = draw_cta_frame()
-        for f_idx in range(int(2.2 * fps)):
+        for f_idx in range(max(12, int(round(cta_dur * fps)))):
             cta_img.save(cta_dir / f"frame_{f_idx:04d}.png")
         cta_mp4 = tmp_dir / "seg_cta.mp4"
         encode_sequence_to_mp4(cta_dir, fps, cta_mp4)
@@ -495,10 +591,9 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         sfx_events.append((cumulative, "whoosh"))
         sfx_events.append((cumulative + 0.1, "hit"))
         sfx_events.append((cumulative + 0.25, "ding"))
-        cta_vo = tmp_dir / "vo_cta.mp3"
-        if await synthesize_voice_mp3("All three apply links are in the caption. Save this before deadlines.", cta_vo, edge_choice):
-            voice_events.append((cumulative + 0.08, cta_vo))
-        cumulative += 2.2
+        if cta_audio_path:
+            voice_events.append((cumulative + 0.08, cta_audio_path))
+        cumulative += cta_dur
 
         # Concat all video segments
         concat_list = tmp_dir / "concat.txt"
