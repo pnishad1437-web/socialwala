@@ -57,7 +57,6 @@ export function InstallAppBanner() {
   }, []);
 
   if (installed || dismissed) return null;
-  if (!deferredPrompt && !isIos) return null;
 
   const handleInstall = async () => {
     if (deferredPrompt) {
@@ -67,7 +66,7 @@ export function InstallAppBanner() {
         setInstalled(true);
       }
       setDeferredPrompt(null);
-    } else if (isIos) {
+    } else {
       setShowIosTip((prev) => !prev);
     }
   };
@@ -95,9 +94,7 @@ export function InstallAppBanner() {
               Install Socialwala App
             </p>
             <p className="text-xs font-medium text-[#3B5998]">
-              {isIos && !deferredPrompt
-                ? "Add to Home Screen for 1-tap daily launch"
-                : "Opens full-screen & always stays updated"}
+              Opens full-screen &amp; always stays updated
             </p>
           </div>
         </div>
@@ -107,7 +104,7 @@ export function InstallAppBanner() {
             onClick={handleInstall}
             className="min-h-[44px] rounded-xl border-2 border-b-4 border-[#1458B0] bg-[#1B74E4] px-4 py-2 text-xs font-extrabold text-white active:translate-y-[2px] active:border-b-2 transition-all"
           >
-            {deferredPrompt ? "Install App" : "How to Install"}
+            {deferredPrompt ? "Install App" : "Install / Add"}
           </button>
           <button
             type="button"
@@ -119,10 +116,19 @@ export function InstallAppBanner() {
           </button>
         </div>
       </div>
-      {showIosTip && isIos && !deferredPrompt && (
-        <p className="mt-2.5 rounded-xl bg-white/80 px-3 py-2 text-xs font-semibold text-[#141517]">
-          In Safari, tap the <strong>Share</strong> icon (bottom bar) → scroll down → tap{" "}
-          <strong>Add to Home Screen</strong>.
+      {showIosTip && !deferredPrompt && (
+        <p className="mt-2.5 rounded-xl bg-white/90 px-3 py-2.5 text-xs font-semibold text-[#141517] leading-relaxed">
+          {isIos ? (
+            <>
+              In Safari, tap the <strong>Share</strong> icon (bottom bar) → scroll down → tap{" "}
+              <strong>Add to Home Screen</strong>.
+            </>
+          ) : (
+            <>
+              In Chrome, tap the <strong>⋮</strong> menu (top-right) → tap{" "}
+              <strong>Install app</strong> or <strong>Add to Home screen</strong>.
+            </>
+          )}
         </p>
       )}
     </div>
