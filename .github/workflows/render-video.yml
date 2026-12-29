@@ -21,6 +21,15 @@ on:
         options:
           - "en-IN-NeerjaExpressiveNeural"
           - "en-IN-PrabhatNeural"
+      youtube_privacy:
+        description: "YouTube Short privacy status (unlisted recommended first)"
+        required: false
+        type: choice
+        default: "unlisted"
+        options:
+          - "unlisted"
+          - "public"
+          - "private"
 
 jobs:
   render-mp4:
@@ -93,3 +102,16 @@ jobs:
             out/socialwala-short.mp4
             out/captions.vtt
           retention-days: 14
+
+      - name: Upload Short to YouTube (free YouTube Data API v3)
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          YOUTUBE_PRIVACY: ${{ inputs.youtube_privacy }}
+        run: |
+          PRIVACY="${YOUTUBE_PRIVACY:-unlisted}"
+          python3 scripts/upload_youtube.py \
+            --video out/socialwala-short.mp4 \
+            --scenes out/scenes.json \
+            --privacy "$PRIVACY"
