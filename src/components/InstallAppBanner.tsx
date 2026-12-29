@@ -9,7 +9,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_KEY = "socialwala_install_banner_dismissed";
 
-export function InstallAppBanner() {
+export function InstallAppBanner({ alwaysShow = false }: { alwaysShow?: boolean }) {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -27,12 +27,14 @@ export function InstallAppBanner() {
       return;
     }
 
-    try {
-      if (localStorage.getItem(DISMISS_KEY) === "1") {
-        setDismissed(true);
+    if (!alwaysShow) {
+      try {
+        if (localStorage.getItem(DISMISS_KEY) === "1") {
+          setDismissed(true);
+        }
+      } catch {
+        // Ignore storage access errors
       }
-    } catch {
-      // Ignore storage access errors
     }
 
     const ua = window.navigator.userAgent.toLowerCase();
@@ -56,7 +58,7 @@ export function InstallAppBanner() {
     };
   }, []);
 
-  if (installed || dismissed) return null;
+  if (!alwaysShow && (installed || dismissed)) return null;
 
   const handleInstall = async () => {
     if (deferredPrompt) {

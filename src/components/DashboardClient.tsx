@@ -1698,6 +1698,11 @@ export default function DashboardClient() {
                 </div>
               )}
             </section>
+
+            {/* Always-visible Download / Install App Card at the bottom of Safety & Settings */}
+            <section className="lg:col-span-2">
+              <InstallAppBanner alwaysShow />
+            </section>
           </div>
         )}
       </main>
