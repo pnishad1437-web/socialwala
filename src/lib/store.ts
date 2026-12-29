@@ -273,10 +273,11 @@ export async function readVideoQueue(): Promise<AutoVideoQueue> {
 }
 
 export async function saveVideoQueue(queue: AutoVideoQueue): Promise<AutoVideoQueue> {
+  // Zero-storage policy: do not persist old downloaded videos in history.
   const trimmed: AutoVideoQueue = {
     current: queue.current,
     next: queue.next,
-    history: queue.history.slice(0, 14),
+    history: [],
   };
   const redis = getRedis();
   if (redis) {
@@ -452,6 +453,7 @@ export async function resetAllTestData(options?: { clearPublishLog?: boolean }):
   const tasks: Promise<void>[] = [
     writeArray(REDIS_KEYS.batches, BATCHES_FILE, []),
     writeArray(REDIS_KEYS.seenOpportunities, SEEN_FILE, []),
+    saveVideoQueue({ current: null, next: null, history: [] }).then(() => undefined),
     writeArray(REDIS_KEYS.bossLog, BOSS_LOG_FILE, [auditEntry]),
   ];
   if (clearPublishLog) {

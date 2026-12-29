@@ -29,6 +29,7 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [copiedCaption, setCopiedCaption] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   const prevStatusRef = useRef<string | null>(null);
 
   const loadStatus = useCallback(async (silent = false) => {
@@ -213,18 +214,27 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
             {status === "ready" ? (
-              <button
-                onClick={handleDownloadAndLoop}
-                disabled={busy}
-                className="inline-flex items-center gap-2 rounded-full bg-[#D9F05A] px-6 py-3 text-sm font-semibold text-[#141517] hover:bg-[#c8e044] disabled:opacity-60 transition"
-              >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4" />
-                )}
-                Download Today&apos;s Video
-              </button>
+              <>
+                <button
+                  onClick={() => setShowPreview((prev) => !prev)}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-semibold text-[#141517] hover:bg-neutral-100 transition"
+                >
+                  <Video className="h-4 w-4" />
+                  {showPreview ? "Hide Preview" : "Preview Video"}
+                </button>
+                <button
+                  onClick={handleDownloadAndLoop}
+                  disabled={busy}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#D9F05A] px-6 py-3 text-sm font-semibold text-[#141517] hover:bg-[#c8e044] disabled:opacity-60 transition"
+                >
+                  {busy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  Download Today&apos;s Video
+                </button>
+              </>
             ) : status === "generating" ? (
               <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-5 py-3 text-sm font-medium text-white">
                 <Loader2 className="h-4 w-4 animate-spin text-[#C7BEFA]" />
@@ -265,6 +275,18 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
               Refresh
             </button>
           </div>
+
+          {showPreview && status === "ready" && queue.current?.artifactId && (
+            <div className="mt-5 overflow-hidden rounded-2xl border border-white/10 bg-black">
+              <video
+                src={`/api/video/download?artifactId=${queue.current.artifactId}&preview=1`}
+                controls
+                playsInline
+                preload="metadata"
+                className="mx-auto max-h-[520px] w-full object-contain"
+              />
+            </div>
+          )}
         </section>
 
         {/* Lavender Accent Card — Auto Loop */}
@@ -316,32 +338,17 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
         </section>
 
         <section className="lg:col-span-8 rounded-[24px] bg-white border border-black/5 p-5 space-y-3 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-[#141517]">Recent Videos</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-[#141517]">Zero-Storage Cleanup</h3>
             <span className="rounded-full bg-[#D9F05A] px-2.5 py-0.5 text-[11px] font-semibold text-[#141517]">
-              {queue.history.length} saved
+              0 old saved
             </span>
           </div>
-          {queue.history.length === 0 ? (
-            <p className="text-xs text-neutral-500">
-              Your downloaded videos will appear here automatically.
-            </p>
-          ) : (
-            <ul className="divide-y divide-neutral-100">
-              {queue.history.slice(0, 5).map((item) => (
-                <li key={item.id} className="flex items-center justify-between py-2.5 gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#141517] truncate">{item.title}</p>
-                    <p className="text-[11px] text-neutral-500">{item.date}</p>
-                  </div>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-[10px] font-semibold text-[#141517] shrink-0">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                    Downloaded
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <p className="text-xs leading-relaxed text-neutral-600">
+            Old videos are no longer stored in history. Temporary MP4 &amp; audio files are
+            deleted right after uploading to YouTube Shorts, and GitHub artifacts auto-expire
+            after 1 day so your storage stays near <strong>0 MB</strong> forever.
+          </p>
         </section>
       </div>
     </div>

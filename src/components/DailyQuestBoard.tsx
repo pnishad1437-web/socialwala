@@ -280,7 +280,7 @@ export default function DailyQuestBoard({
         })}
       </div>
 
-      {/* Compact "Running on Auto-Pilot" Strip */}
+      {/* Daily Timetable Chart (Starts Tomorrow Morning IST) */}
       <section className="rounded-3xl border-2 border-b-4 border-[#E5E5E5] bg-white px-4 py-3">
         <button
           type="button"
@@ -293,7 +293,7 @@ export default function DailyQuestBoard({
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#58CC02]" />
             </span>
             <span className="text-xs font-extrabold text-[#4B4B4B] truncate">
-              Running Automatically (No Tap Needed)
+              Daily Timetable Chart (Starts Tomorrow 8:00 AM IST)
             </span>
           </span>
           {autopilotOpen ? (
@@ -304,15 +304,79 @@ export default function DailyQuestBoard({
         </button>
 
         {autopilotOpen && (
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {AUTOPILOT_PILLS.map((pill) => (
-              <span
-                key={pill.label}
-                className="inline-flex items-center rounded-full border border-[#E5E5E5] bg-[#F7F7F7] px-3 py-1 text-[11px] font-bold text-[#5C5C5C]"
-              >
-                {pill.label}
-              </span>
-            ))}
+          <div className="mt-2.5 overflow-x-auto rounded-2xl border border-[#EFEFEF]">
+            <table className="w-full min-w-[300px] text-left text-[11px]">
+              <thead className="bg-[#F7F7F7] text-[#5C5C5C]">
+                <tr>
+                  <th className="px-2.5 py-2 font-extrabold">Time (IST)</th>
+                  <th className="px-2.5 py-2 font-extrabold">Platform</th>
+                  <th className="px-2.5 py-2 font-extrabold">Upload</th>
+                  <th className="px-2.5 py-2 font-extrabold text-right">Mode</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0F0F0] text-[#3C3C3C]">
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">8:00 AM</td>
+                  <td className="px-2.5 py-2 font-semibold">System</td>
+                  <td className="px-2.5 py-2">Fresh batch + 3 hard rules</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#3B8800]">Auto</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">8:30 AM</td>
+                  <td className="px-2.5 py-2 font-semibold">LinkedIn · Devengers</td>
+                  <td className="px-2.5 py-2">Post + Carousel PDF</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#FFC800]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#8A6700]">1-Tap</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">9:00 AM</td>
+                  <td className="px-2.5 py-2 font-semibold">LinkedIn · Webhurry</td>
+                  <td className="px-2.5 py-2">Tool post + Carousel PDF</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#FFC800]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#8A6700]">1-Tap</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">9:00 AM</td>
+                  <td className="px-2.5 py-2 font-semibold">WhatsApp Channel</td>
+                  <td className="px-2.5 py-2">Text-only opportunities</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#FFC800]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#8A6700]">1-Tap</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">12:30 PM</td>
+                  <td className="px-2.5 py-2 font-semibold">IG · Devengers</td>
+                  <td className="px-2.5 py-2">Opportunities Carousel</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#3B8800]">Auto</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">1:00 PM</td>
+                  <td className="px-2.5 py-2 font-semibold">IG · Webhurry</td>
+                  <td className="px-2.5 py-2">Tool Highlight Carousel</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#3B8800]">Auto</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">5:30 PM</td>
+                  <td className="px-2.5 py-2 font-semibold">YouTube Shorts</td>
+                  <td className="px-2.5 py-2">3-Part Reel + Brian Voice</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#3B8800]">Auto</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">7:00 PM</td>
+                  <td className="px-2.5 py-2 font-semibold">IG · Devengers</td>
+                  <td className="px-2.5 py-2">Evening Reel</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#3B8800]">Auto</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">8:30 PM</td>
+                  <td className="px-2.5 py-2 font-semibold">Personal X</td>
+                  <td className="px-2.5 py-2">Text + apply links only</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#FFC800]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#8A6700]">1-Tap</span></td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-2 font-bold whitespace-nowrap">11:59 PM</td>
+                  <td className="px-2.5 py-2 font-semibold">Cleanup</td>
+                  <td className="px-2.5 py-2">Delete temp data &amp; reset</td>
+                  <td className="px-2.5 py-2 text-right"><span className="rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#3B8800]">Auto</span></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         )}
       </section>
