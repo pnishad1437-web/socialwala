@@ -83,8 +83,17 @@ export function isPublishableChannel(value: unknown): value is PublishableChanne
   return typeof value === "string" && value in CHANNEL_POLICIES;
 }
 
-function getMissingEnv(envKeys: readonly string[]): string[] {
-  return envKeys.filter((key) => !process.env[key]?.trim());
+function getMissingEnv(envKeys: readonly string[], channel?: PublishableChannelId): string[] {
+  return envKeys.filter((key) => {
+    if (
+      key === "META_IG_ACCESS_TOKEN" &&
+      channel === "instagram_webhurry" &&
+      process.env.META_IG_WEBHURRY_TOKEN?.trim()
+    ) {
+      return false;
+    }
+    return !process.env[key]?.trim();
+  });
 }
 
 function normalizeLinkedInOrgUrn(raw: string): { ok: true; urn: string } | { ok: false; error: string } {
@@ -176,7 +185,7 @@ function getChannelStats(channel: ChannelId, policy: ChannelPolicy, logs: Publis
 export function getConnectionsStatus(logs: PublishLogEntry[]): ChannelConnectionStatus[] {
   return PUBLISHABLE_CHANNELS.map((channelId) => {
     const policy = CHANNEL_POLICIES[channelId];
-    const missingEnv = getMissingEnv(policy.requiredEnv);
+    const missingEnv = getMissingEnv(policy.requiredEnv, channelId);
     const configured = policy.manualOnly ? true : missingEnv.length === 0;
     const { todayCount, nextAllowedAt } = getChannelStats(channelId, policy, logs);
 
@@ -444,7 +453,7 @@ export async function publishToChannel(params: PublishRequestParams): Promise<Pu
     };
   }
   const contentHash = computeContentHash(content);
-  const missingEnv = getMissingEnv(policy.requiredEnv);
+  const missingEnv = getMissingEnv(policy.requiredEnv, params.channel);
   const configured = missingEnv.length === 0;
   const { todayCount, nextAllowedAt } = getChannelStats(params.channel, policy, logs);
 
@@ -604,9 +613,13 @@ export async function publishToChannel(params: PublishRequestParams): Promise<Pu
         params.channel === "instagram_devengers"
           ? "META_IG_DEVENGERS_ID"
           : "META_IG_WEBHURRY_ID";
+      const igToken =
+        params.channel === "instagram_webhurry"
+          ? (process.env.META_IG_WEBHURRY_TOKEN?.trim() || process.env.META_IG_ACCESS_TOKEN!.trim())
+          : process.env.META_IG_ACCESS_TOKEN!.trim();
       apiResult = await publishInstagram({
         igUserId: process.env[igEnvKey]!.trim(),
-        token: process.env.META_IG_ACCESS_TOKEN!.trim(),
+        token: igToken,
         caption: content,
         mediaUrl: params.mediaUrl!,
       });
