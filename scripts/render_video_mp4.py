@@ -326,13 +326,12 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
       2. ElevenLabs free premade voice (Adam) on 402 paid_plan_required
       3. Free Edge-TTS Indian English neural voice (+18% fast cadence)
     """
-    # Use native Indian English male Edge-TTS first for crystal-clear Indian pronunciation,
-    # natural currency/company names, and zero accent mismatch.
+    # Use native Indian English male Edge-TTS with energetic viral Shorts prosody (+18% rate, +4Hz pitch)
     try:
-        comm = edge_tts.Communicate(text=text, voice="en-IN-PrabhatNeural", rate="+12%", pitch="+0Hz")
+        comm = edge_tts.Communicate(text=text, voice="en-IN-PrabhatNeural", rate="+18%", pitch="+4Hz")
         await comm.save(str(out_path))
         if out_path.exists() and out_path.stat().st_size > 512:
-            print(f"Voice OK: Edge-TTS (en-IN-PrabhatNeural +12%, {out_path.stat().st_size} bytes)")
+            print(f"Voice OK: Edge-TTS (en-IN-PrabhatNeural +18% +4Hz, {out_path.stat().st_size} bytes)")
             return "edge-tts:en-IN-PrabhatNeural"
     except Exception as exc:
         print(f"Edge-TTS Indian English failed: {type(exc).__name__}")
@@ -418,13 +417,19 @@ def ffprobe_duration(path: Path) -> float:
         return 3.5
 
 
-def speed_up_audio(src: Path, dst: Path, tempo: float = 1.18) -> Path:
-    """Speed up voiceover cleanly (zero pitch chipmunk effect) and return path."""
+def speed_up_audio(src: Path, dst: Path, tempo: float = 1.04) -> Path:
+    """Polish voiceover with crisp studio presence EQ + gentle compression & subtle tempo punch."""
     try:
+        af = (
+            f"atempo={tempo:.2f},"
+            "highpass=f=85,"
+            "equalizer=f=3200:t=q:w=1.4:g=3.0,"
+            "acompressor=threshold=-16dB:ratio=2.5:attack=5:release=60"
+        )
         subprocess.run(
             [
                 "ffmpeg", "-y", "-i", str(src),
-                "-af", f"atempo={tempo:.2f}",
+                "-af", af,
                 "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "3",
                 str(dst),
             ],
@@ -552,22 +557,29 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         # Permanent 3-layer voiceover: Adam -> custom ElevenLabs -> Edge-TTS (+18%)
         edge_choice = edge_voice if edge_voice and edge_voice != "none" else "en-IN-PrabhatNeural"
 
-        # 1. Hook — synthesize & speed up FIRST so video matches real voice duration (ZERO double voice!)
+        # 1. Hook — jump straight into the #1 viral opportunity / hackathon (zero slow intro!)
+        top_opp = opportunities[0]
+        top_perk_spoken = humanize_perk_for_speech(str(top_opp.get("perk") or ""))
+        top_cat = str(top_opp.get("category") or "Opportunity").strip()
+        top_title = str(top_opp.get("title") or "This opening").strip()
+
+        if top_perk_spoken:
+            hook_spoken = f"STOP scrolling! {top_perk_spoken} up for grabs — {top_title} is LIVE right now, plus two more drops!"
+            hook_text = f"{top_perk_spoken.upper()}\n+ 2 live drops!"
+        else:
+            hook_spoken = f"STOP scrolling! {top_cat} alert — {top_title} is LIVE right now, plus two more drops!"
+            hook_text = f"{top_cat.upper()} ALERT\n+ 2 live drops!"
+
         hook_vo_raw = tmp_dir / "vo_hook_raw.mp3"
         hook_vo_fast = tmp_dir / "vo_hook.mp3"
-        hook_has_vo = await synthesize_voice_mp3(
-            "Hey everyone! Here are today's top three opportunities you shouldn't miss.",
-            hook_vo_raw,
-            edge_choice,
-        )
-        hook_audio_path = speed_up_audio(hook_vo_raw, hook_vo_fast, 1.06) if hook_has_vo else None
-        hook_dur = (ffprobe_duration(hook_audio_path) + 0.25) if hook_audio_path else 2.6
+        hook_has_vo = await synthesize_voice_mp3(hook_spoken, hook_vo_raw, edge_choice)
+        hook_audio_path = speed_up_audio(hook_vo_raw, hook_vo_fast, 1.04) if hook_has_vo else None
+        hook_dur = (ffprobe_duration(hook_audio_path) + 0.22) if hook_audio_path else 2.4
         if hook_audio_path:
-            voice_events.append((0.08, hook_audio_path))
+            voice_events.append((0.06, hook_audio_path))
 
         hook_dir = tmp_dir / "seg_hook"
         hook_dir.mkdir()
-        hook_text = "Top opportunities\nyou shouldn't miss!"
         hook_frames = max(12, int(round(hook_dur * fps)))
         for f_idx in range(hook_frames):
             frac = min(1.0, (f_idx + 1) / max(1, hook_frames - 6))
@@ -588,8 +600,8 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             pal = PART_PALETTES[idx % len(PART_PALETTES)]
             sticker_rel = stickers[idx % len(stickers)]
 
-            # 2a. Quick punchy suspense card (1.3s — tight, no dead air!)
-            susp_dur = 1.3
+            # 2a. Quick punchy suspense card (1.05s — energetic, zero dead air!)
+            susp_dur = 1.05
             susp_dir = tmp_dir / f"seg_susp_{rank}"
             susp_dir.mkdir()
             susp_img = draw_suspense_frame(
@@ -613,7 +625,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             opp_vo_fast = tmp_dir / f"vo_opp_{rank}.mp3"
             spoken = build_natural_spoken_script(opp, rank)
             opp_has_vo = await synthesize_voice_mp3(spoken, opp_vo_raw, edge_choice)
-            opp_audio_path = speed_up_audio(opp_vo_raw, opp_vo_fast, 1.06) if opp_has_vo else None
+            opp_audio_path = speed_up_audio(opp_vo_raw, opp_vo_fast, 1.04) if opp_has_vo else None
             det_dur = max(4.2, (ffprobe_duration(opp_audio_path) + 0.30)) if opp_audio_path else 4.6
 
             det_dir = tmp_dir / f"seg_det_{rank}"
@@ -641,7 +653,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             cta_vo_raw,
             edge_choice,
         )
-        cta_audio_path = speed_up_audio(cta_vo_raw, cta_vo_fast, 1.06) if cta_has_vo else None
+        cta_audio_path = speed_up_audio(cta_vo_raw, cta_vo_fast, 1.04) if cta_has_vo else None
         cta_dur = max(2.4, (ffprobe_duration(cta_audio_path) + 0.35)) if cta_audio_path else 2.4
 
         cta_dir = tmp_dir / "seg_cta"
