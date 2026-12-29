@@ -13,7 +13,6 @@ import type { ChannelId, DailyBatch } from "@/lib/types";
 const AUTO_PUBLISH_CHANNELS: ReadonlySet<string> = new Set<PublishableChannelId>([
   "linkedin_devengers",
   "linkedin_webhurry",
-  "x_personal",
   "instagram_devengers",
   "instagram_webhurry",
 ]);
@@ -96,6 +95,20 @@ export async function runBossSurveillance(batch: DailyBatch): Promise<{
           "skipped_manual",
           ["ban_shield:ACTIVE"],
           "WhatsApp Channel stays 1-tap manual to protect your number from bans."
+        )
+      );
+      continue;
+    }
+
+    if (item.channel === "x_personal") {
+      skipped++;
+      entries.push(
+        makeLog(
+          batch.date,
+          item.channel,
+          "skipped_manual",
+          ["free_tier_shield:ACTIVE"],
+          "Personal X stays 1-tap copy & post (X API requires paid Pay-Per-Use credits)."
         )
       );
       continue;

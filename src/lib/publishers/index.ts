@@ -45,10 +45,11 @@ export const CHANNEL_POLICIES: Record<PublishableChannelId, ChannelPolicy> = {
   x_personal: {
     channel: "x_personal",
     label: "X (Twitter) — Personal",
-    mode: "official_api",
+    mode: "one_tap_share",
     dailyCap: 6,
     cooldownMinutes: 45,
-    requiredEnv: ["X_USER_ACCESS_TOKEN"],
+    requiredEnv: [],
+    manualOnly: true,
   },
   instagram_devengers: {
     channel: "instagram_devengers",
