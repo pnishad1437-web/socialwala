@@ -760,6 +760,9 @@ export default function DashboardClient() {
               <DailyQuestBoard
                 batch={activeBatch}
                 dayNumber={getDayNumber(activeBatch.date)}
+                autopilotEnabled={bossConfig.autopilotEnabled}
+                killSwitch={bossConfig.killSwitch}
+                onToggleAutopilot={() => void updateBoss({ autopilotEnabled: !bossConfig.autopilotEnabled })}
                 onMarkDone={(itemId) => void handleUpdateItem(itemId, { status: "approved" })}
                 onCopyAndOpen={handleQuestCopyAndOpen}
                 onEnableNotifications={() => void enableNotifications()}
