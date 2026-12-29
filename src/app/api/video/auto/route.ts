@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { runDailyAgentPipeline } from "@/lib/agents/boss";
-import { buildVideoProjectFromBatch } from "@/lib/video/types";
+import { getLiveSources } from "@/lib/agents/boss";
+import type { DevengersOpportunity } from "@/lib/types";
 import {
   readVideoQueue,
   saveVideoQueue,
@@ -81,39 +81,95 @@ async function fetchMp4Artifact(
   );
 }
 
+function shortDeadlineLabel(iso: string | null): string {
+  if (!iso) return "Open now";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Open now";
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function scoreViralAppeal(item: DevengersOpportunity): number {
+  let score = 0;
+  if (item.isFeatured) score += 40;
+  if (/intern/i.test(item.title) || /intern/i.test(item.jobType)) score += 35;
+  if (/remote|online/i.test(item.location)) score += 20;
+  if (/entry|fresher|all|student|individual/i.test(item.experienceLevel)) score += 18;
+  if (/₹|rs|inr|\$|lpa/i.test(item.prizeDescription)) score += 25;
+  if (/hack|quiz|ai|dev|software|engineer|analyst|product|design/i.test(item.title)) score += 15;
+  return score;
+}
+
 async function dispatchFastVoxVideo(
   token: string,
   repo: string,
   ref: string,
   dayOffset: number
 ): Promise<{ ok: boolean; title: string; date: string; caption?: string; message?: string }> {
-  const batch = await runDailyAgentPipeline(dayOffset);
-  const track = dayOffset % 2 === 0 ? "opportunity" : "tool";
-  const project = buildVideoProjectFromBatch(batch, track);
+  const snapshot = await getLiveSources();
+  const dateStr = new Date().toISOString().slice(0, 10);
 
-  // Use snappy VOX Collage theme + tighter duration for fast human feel
+  // Pick 1 top Internship, 1 top Job, and 1 top Hackathon/Event — rotated daily by dayOffset
+  const allJobs = [...snapshot.jobs].sort((a, b) => scoreViralAppeal(b) - scoreViralAppeal(a));
+  const internships = allJobs.filter((j) => /intern/i.test(j.title) || /intern/i.test(j.jobType));
+  const regularJobs = allJobs.filter((j) => !/intern/i.test(j.title) && !/intern/i.test(j.jobType));
+  const eventsPool = [...snapshot.featuredEvents, ...snapshot.events]
+    .filter((item, pos, arr) => arr.findIndex((x) => x.id === item.id) === pos)
+    .sort((a, b) => scoreViralAppeal(b) - scoreViralAppeal(a));
+
+  const pick = (arr: DevengersOpportunity[], offset: number) =>
+    arr.length > 0 ? arr[offset % arr.length] : null;
+
+  const pickedEvent = pick(eventsPool, dayOffset);
+  const pickedIntern = pick(internships, dayOffset);
+  const pickedJob = pick(regularJobs, dayOffset);
+
+  const selectedRaw = [pickedIntern, pickedJob, pickedEvent].filter(
+    (x): x is DevengersOpportunity => Boolean(x)
+  );
+  for (const extra of [...allJobs, ...eventsPool]) {
+    if (selectedRaw.length >= 3) break;
+    if (!selectedRaw.some((s) => s.id === extra.id)) selectedRaw.push(extra);
+  }
+
+  // Final countdown order: #1 = highest viral appeal
+  const ordered = selectedRaw.slice(0, 3).sort((a, b) => scoreViralAppeal(b) - scoreViralAppeal(a));
+
+  const opportunities = ordered.map((item) => ({
+    category:
+      /intern/i.test(item.title) || /intern/i.test(item.jobType)
+        ? "Internship"
+        : item.category || "Job",
+    title: item.title,
+    organizer: item.organizer,
+    location: item.location,
+    perk: item.prizeDescription || item.jobType || "Open now",
+    deadline: shortDeadlineLabel(item.regDeadline),
+    url: item.destinationUrl,
+  }));
+
+  const reelTitle = opportunities[0]
+    ? `3 Live Drops: ${opportunities[0].title} + 2 more`
+    : "3 Live Tech Opportunities Today";
+
   const sanitized = {
-    schema: "socialwala.video.v2",
-    id: `auto-${batch.date}-d${dayOffset}`,
-    track: project.track,
-    theme: "vox-collage",
-    brandHandle: project.brandHandle,
-    urlBadge: project.urlBadge,
-    youtubeTitle: project.youtubeTitle,
-    youtubeTags: project.youtubeTags,
-    igCaption: project.igCaption,
+    schema: "socialwala.video.v3",
+    id: `drops-${dateStr}-d${dayOffset}`,
+    track: "opportunity",
+    theme: "editorial-typewriter",
+    brandHandle: "@devengers.org",
+    urlBadge: "devengers.org/jobs",
     musicEnabled: true,
     sfxEnabled: true,
-    scenes: project.scenes.map((s) => ({
-      id: s.id,
-      label: s.label,
-      eyebrow: s.eyebrow,
-      headline: s.headline,
-      body: s.body,
-      chips: (s.chips || []).slice(0, 3),
-      spokenLine: s.spokenLine,
-      ttsText: s.ttsText || s.spokenLine,
-      durationSeconds: Math.max(3, Math.min(6, s.durationSeconds)),
+    opportunities,
+    scenes: opportunities.map((o, i) => ({
+      id: `opp-${i + 1}`,
+      label: o.category,
+      eyebrow: `#0${i + 1}`,
+      headline: o.title,
+      body: `${o.organizer} · ${o.location}`,
+      chips: [o.perk, o.deadline],
+      spokenLine: o.title,
+      durationSeconds: 4.4,
     })),
   };
 
@@ -121,9 +177,9 @@ async function dispatchFastVoxVideo(
   if (Buffer.byteLength(inlineJson, "utf8") > 62 * 1024) {
     return {
       ok: false,
-      title: project.youtubeTitle,
-      date: batch.date,
-      message: "Generated scene JSON exceeded 62KB limit.",
+      title: reelTitle,
+      date: dateStr,
+      message: "Generated opportunity JSON exceeded 62KB limit.",
     };
   }
 
@@ -151,27 +207,30 @@ async function dispatchFastVoxVideo(
   if (!ghRes.ok) {
     return {
       ok: false,
-      title: project.youtubeTitle,
-      date: batch.date,
+      title: reelTitle,
+      date: dateStr,
       message: `GitHub dispatch failed (HTTP ${ghRes.status})`,
     };
   }
 
-  const captionWithLinks = [
-    `Every student link you need today — save & open in Chrome:`,
+  const captionLines = [
+    `3 live tech drops — open & apply before deadlines:`,
     ``,
-    `• Live Events & Hackathons: https://www.devengers.org/events`,
-    `• Daily DSA Challenge & 510+ Sheet: https://www.devengers.org/dsa`,
-    `• DevCircle Community: https://www.devengers.org/devcircle`,
-    `• Campus PYQs & Notes: https://www.devengers.org/campus`,
-    `• Project Gallery: https://www.devengers.org/gallery`,
-    `• Fresh Jobs & Internships: https://www.devengers.org/jobs`,
-    `• Free Private Tools: https://www.webhurry.com/tools`,
+    ...opportunities.map(
+      (o, i) =>
+        `#${i + 1} [${o.category}] ${o.title} — ${o.organizer} (${o.perk}, closes ${o.deadline})\nApply: ${o.url}`
+    ),
     ``,
-    `#Devengers #DSA #Hackathons #TechJobs #Webhurry`,
-  ].join("\n");
+    `More verified roles: https://www.devengers.org/jobs`,
+    `#TechJobs #Internships #Hackathons #Devengers`,
+  ];
 
-  return { ok: true, title: project.youtubeTitle, date: batch.date, caption: captionWithLinks };
+  return {
+    ok: true,
+    title: reelTitle,
+    date: dateStr,
+    caption: captionLines.join("\n"),
+  };
 }
 
 export async function GET() {
@@ -289,7 +348,7 @@ export async function POST(req: NextRequest) {
       date: dispatched.date,
       dayOffset: nextOffset,
       title: dispatched.title,
-      style: "Meme & Illustration Reel · ~25s · Pop/Whoosh SFX",
+      style: "3-Part Viral Drops · Typewriter + Cutouts",
       status: dispatched.ok ? "generating" : "idle",
       caption: dispatched.caption,
       updatedAt: now,
@@ -321,7 +380,7 @@ export async function POST(req: NextRequest) {
     date: dispatched.date,
     dayOffset: nextOffset,
     title: dispatched.title,
-    style: "Meme & Illustration Reel · ~25s · Pop/Whoosh SFX",
+    style: "3-Part Viral Drops · Typewriter + Cutouts",
     status: "generating",
     caption: dispatched.caption,
     updatedAt: now,

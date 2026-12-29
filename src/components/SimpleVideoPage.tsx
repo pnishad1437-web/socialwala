@@ -190,7 +190,7 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
               </h2>
               <p className="text-sm text-white/65 max-w-lg">
                 {current?.title ||
-                  "Fast ~25.5s reel using your real uploaded posters & memes — direct apply links + pop-up, whoosh, hit & chime SFX (no AI voice)."}
+                  "3-part suspense countdown (Internship, Job & Hackathon) with live typewriter details, corner cutout stickers & keyboard/whoosh/pop SFX."}
               </p>
             </div>
 
@@ -294,9 +294,9 @@ export default function SimpleVideoPage({ onNotify }: SimpleVideoPageProps) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section className="lg:col-span-4 rounded-[24px] bg-white border border-black/5 p-5 space-y-2 shadow-sm">
           <p className="text-xs font-medium text-neutral-500">Active Auto Style</p>
-          <p className="text-lg font-semibold text-[#141517]">Real Posters &amp; Memes</p>
+          <p className="text-lg font-semibold text-[#141517]">3-Part Typewriter Reel</p>
           <p className="text-xs text-neutral-500">
-            ~25.5s fast cuts · All 9 uploaded assets · Pop-up, whoosh, hit &amp; chime SFX · Zero AI voice
+            #1 → #2 → #3 Suspense + Typewriter details · Direct apply links · Cutout stickers + key/pop/whoosh SFX
           </p>
           <div className="pt-2 border-t border-neutral-100">
             <div className="flex items-center justify-between mb-1.5">

@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """
-Fast ~25.5s zero-voice Socialwala Reel Renderer (1080x1920 H.264/AAC MP4).
-Composites the owner's real uploaded Devengers anime/meme/collage posters
-with smooth zoompan motion, prominent direct apply links, rhythmic music bed,
-and layered pop-up / whoosh / sub-hit / chime sound effects.
+Socialwala 3-Part Viral Opportunity Countdown Reel (1080x1920 H.264/AAC MP4).
+- Picks 3 real opportunities (Jobs / Internships / Hackathons) passed in JSON.
+- Exact structure:
+  Hook -> (#1 Suspense -> #1 Typewriter Reveal & Details)
+       -> (#2 Suspense -> #2 Typewriter Reveal & Details)
+       -> (#3 Suspense -> #3 Typewriter Reveal & Details)
+       -> Save/Links CTA
+- Real frame-by-frame typewriter animation with blinking cursor + tilted corner cutout stickers.
+- Zero AI voiceover: mechanical typing clicks + whoosh cuts + pop-up blips + sub-hit bass drops.
 """
 
 from __future__ import annotations
@@ -23,12 +28,24 @@ WIDTH = 1080
 HEIGHT = 1920
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
+PART_PALETTES = [
+    {"bg": (240, 84, 35), "ink": (255, 255, 255), "accent": (217, 240, 90), "dark": (18, 19, 22)},
+    {"bg": (27, 90, 232), "ink": (255, 255, 255), "accent": (246, 222, 78), "dark": (14, 18, 30)},
+    {"bg": (18, 19, 22), "ink": (255, 255, 255), "accent": (217, 240, 90), "dark": (28, 30, 36)},
+]
 
-def load_font(size: int, weight: str = "bold") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    if weight == "light":
+
+def load_font(size: int, style: str = "bold") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    if style == "mono":
         candidates = [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-ExtraLight.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
+            "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
+        ]
+    elif style == "light":
+        candidates = [
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             "/System/Library/Fonts/Supplemental/Arial.ttf",
         ]
     else:
@@ -48,169 +65,223 @@ def text_size(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont) -
     return bbox[2] - bbox[0], bbox[3] - bbox[1]
 
 
-def fit_cover_9_16(src: Image.Image, bg_color: tuple[int, int, int] = (14, 15, 18)) -> Image.Image:
-    """Place portrait/square artwork crisply onto a 1080x1920 editorial frame."""
-    canvas = Image.new("RGB", (WIDTH, HEIGHT), bg_color)
-    sw, sh = src.size
-    ratio = sw / max(1, sh)
+def paste_cutout_sticker(
+    canvas: Image.Image, asset_rel: str, cx: int, cy: int, max_size: int, angle: float
+) -> None:
+    """Paste a tiny tilted framed cutout sticker (not a full-screen banner!)."""
+    path = ASSETS_DIR / asset_rel
+    if not path.exists():
+        return
+    try:
+        src = Image.open(path).convert("RGBA")
+        # Crop center square so it acts as a crisp badge cutout
+        sw, sh = src.size
+        side = min(sw, sh)
+        crop = src.crop(((sw - side) // 2, (sh - side) // 2, (sw + side) // 2, (sh + side) // 2))
+        crop = crop.resize((max_size, max_size), Image.Resampling.LANCZOS)
 
-    if ratio < 0.85:
-        # Tall poster (e.g., A4 webp): fill full vertical frame cleanly
-        scale = max(WIDTH / sw, HEIGHT / sh)
-        nw, nh = int(sw * scale), int(sh * scale)
-        resized = src.resize((nw, nh), Image.Resampling.LANCZOS)
-        left = (nw - WIDTH) // 2
-        top = (nh - HEIGHT) // 2
-        canvas.paste(resized.crop((left, top, left + WIDTH, top + HEIGHT)), (0, 0))
-    else:
-        # Square poster (e.g., DSA anime 1:1): bold centered hero with matching sampled tint bg
-        avg_px = src.resize((1, 1)).getpixel((0, 0))
-        if isinstance(avg_px, tuple) and len(avg_px) >= 3:
-            dark_bg = (max(10, avg_px[0] // 3), max(10, avg_px[1] // 3), max(10, avg_px[2] // 3))
-            canvas = Image.new("RGB", (WIDTH, HEIGHT), dark_bg)
-        target_w = WIDTH - 64
-        scale = target_w / sw
-        nw, nh = int(sw * scale), int(sh * scale)
-        resized = src.resize((nw, nh), Image.Resampling.LANCZOS)
-        x = (WIDTH - nw) // 2
-        y = (HEIGHT - nh) // 2 - 40
-        # Bold offset editorial shadow behind square poster
-        draw = ImageDraw.Draw(canvas)
-        draw.rounded_rectangle([x + 14, y + 14, x + nw + 14, y + nh + 14], radius=28, fill=(10, 10, 12))
-        mask = Image.new("L", (nw, nh), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([0, 0, nw, nh], radius=28, fill=255)
-        canvas.paste(resized, (x, y), mask)
+        # White sticker border + dark offset drop
+        pad = 12
+        sticker = Image.new("RGBA", (max_size + pad * 2, max_size + pad * 2), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sticker)
+        sd.rounded_rectangle(
+            [0, 0, max_size + pad * 2 - 1, max_size + pad * 2 - 1],
+            radius=28,
+            fill=(255, 255, 255, 255),
+            outline=(14, 15, 18, 255),
+            width=4,
+        )
+        mask = Image.new("L", (max_size, max_size), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, max_size, max_size], radius=18, fill=255)
+        sticker.paste(crop, (pad, pad), mask)
 
-    return canvas
-
-
-def draw_link_pill(draw: ImageDraw.ImageDraw, label: str, url: str) -> None:
-    """High-contrast bottom pill inside IG/YT safe zone showing exact apply/open link."""
-    f_lbl = load_font(26, "bold")
-    f_url = load_font(34, "bold")
-
-    clean_url = url.replace("https://", "").replace("http://", "").replace("www.", "")
-    if len(clean_url) > 34:
-        clean_url = clean_url[:31] + "..."
-
-    pw = WIDTH - 140
-    ph = 128
-    px = 70
-    py = 1480 - ph  # Sits cleanly above YT Shorts / IG Reels bottom chrome
-
-    # Solid black offset shadow + crisp white/lime pill
-    draw.rounded_rectangle([px + 8, py + 8, px + pw + 8, py + ph + 8], radius=28, fill=(10, 10, 12))
-    draw.rounded_rectangle([px, py, px + pw, py + ph], radius=28, fill=(217, 240, 90), outline=(14, 15, 18), width=4)
-
-    draw.text((px + 34, py + 18), label.upper(), fill=(20, 20, 19), font=f_lbl)
-    draw.text((px + 34, py + 58), clean_url, fill=(10, 10, 12), font=f_url)
-
-    # Right dark circle arrow
-    cx, cy, cr = px + pw - 60, py + ph // 2, 34
-    draw.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(14, 15, 18))
-    draw.line([(cx - 14, cy), (cx + 12, cy)], fill=(217, 240, 90), width=5)
-    draw.line([(cx + 2, cy - 11), (cx + 13, cy)], fill=(217, 240, 90), width=5)
-    draw.line([(cx + 2, cy + 11), (cx + 13, cy)], fill=(217, 240, 90), width=5)
+        rotated = sticker.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+        canvas.paste(rotated, (cx - rotated.width // 2, cy - rotated.height // 2), rotated)
+    except Exception:
+        pass
 
 
-def draw_hook_frame(headline: str, out_path: Path) -> None:
-    img = Image.new("RGB", (WIDTH, HEIGHT), (240, 84, 35))
+def draw_hook_frame(text_slice: str, cursor_on: bool) -> Image.Image:
+    img = Image.new("RGB", (WIDTH, HEIGHT), (14, 15, 18))
     draw = ImageDraw.Draw(img)
-    wrapped = textwrap.wrap(headline, width=15)[:3]
-    f_light = load_font(92, "light")
-    f_heavy = load_font(104, "heavy")
-    lines = [(ln, f_heavy if i == len(wrapped) - 1 else f_light) for i, ln in enumerate(wrapped)]
-    heights = [text_size(draw, t, f)[1] for t, f in lines]
-    y = HEIGHT // 2 - (sum(heights) + 28 * (len(lines) - 1)) // 2
-    for (t, f), h in zip(lines, heights):
-        w, _ = text_size(draw, t, f)
-        draw.text(((WIDTH - w) // 2, y), t, fill=(255, 255, 255), font=f)
-        y += h + 28
-    img.save(out_path, "PNG")
+
+    f_tag = load_font(30, "mono")
+    f_big = load_font(92, "bold")
+    f_sub = load_font(38, "light")
+
+    # Small crisp top live tag
+    draw.rounded_rectangle([84, 280, 390, 342], radius=31, fill=(217, 240, 90))
+    draw.text((116, 294), "3 LIVE DROPS", fill=(14, 15, 18), font=f_tag)
+
+    display = text_slice + ("|" if cursor_on else "")
+    wrapped = textwrap.wrap(display, width=14)[:4]
+    y = 660
+    for ln in wrapped:
+        draw.text((84, y), ln, fill=(255, 255, 255), font=f_big)
+        y += 116
+
+    draw.text((84, 1340), "Wait till you see #1 ->", fill=(217, 240, 90), font=f_sub)
+    return img
 
 
-def draw_cta_frame(domain: str, out_path: Path) -> None:
+def draw_suspense_frame(rank: int, category: str, teaser: str, pal: dict) -> Image.Image:
+    img = Image.new("RGB", (WIDTH, HEIGHT), pal["bg"])
+    draw = ImageDraw.Draw(img)
+
+    f_num = load_font(310, "bold")
+    f_cat = load_font(40, "mono")
+    f_tease = load_font(48, "bold")
+
+    num_str = f"#{rank:02d}"
+    nw, nh = text_size(draw, num_str, f_num)
+    draw.text(((WIDTH - nw) // 2, 560), num_str, fill=pal["accent"], font=f_num)
+
+    cat_str = category.upper()[:22]
+    cw, _ = text_size(draw, cat_str, f_cat)
+    draw.text(((WIDTH - cw) // 2, 560 + nh + 50), cat_str, fill=pal["ink"], font=f_cat)
+
+    t_lines = textwrap.wrap(teaser, width=24)[:2]
+    ty = 560 + nh + 140
+    for ln in t_lines:
+        tw, _ = text_size(draw, ln, f_tease)
+        draw.text(((WIDTH - tw) // 2, ty), ln, fill=pal["ink"], font=f_tease)
+        ty += 64
+
+    return img
+
+
+def draw_detail_typed_frame(
+    rank: int,
+    item: dict,
+    pal: dict,
+    progress: float,
+    cursor_on: bool,
+    sticker_rel: str,
+) -> Image.Image:
+    """Progressive typewriter reveal of the REAL opportunity details + corner cutout sticker."""
+    img = Image.new("RGB", (WIDTH, HEIGHT), (245, 244, 240))
+    draw = ImageDraw.Draw(img)
+
+    # Subtle 48px editorial dot/line grid
+    for x in range(0, WIDTH + 1, 54):
+        draw.line([(x, 0), (x, HEIGHT)], fill=(230, 228, 222), width=1)
+    for y in range(0, HEIGHT + 1, 54):
+        draw.line([(0, y), (WIDTH, y)], fill=(230, 228, 222), width=1)
+
+    # Top rank bar
+    f_badge = load_font(30, "mono")
+    f_title = load_font(68, "bold")
+    f_meta = load_font(36, "light")
+    f_mono = load_font(30, "mono")
+    f_url = load_font(30, "mono")
+
+    draw.rounded_rectangle([72, 236, 390, 300], radius=32, fill=pal["bg"])
+    cat_label = f"#{rank:02d}  {str(item.get('category', 'DROP')).upper()[:12]}"
+    draw.text((100, 251), cat_label, fill=pal["ink"], font=f_badge)
+
+    # Title typewriter reveal (0%..65% of progress)
+    full_title = str(item.get("title") or "Live Opportunity").strip()
+    t_frac = min(1.0, progress / 0.58)
+    shown_title = full_title[: max(1, int(round(len(full_title) * t_frac)))]
+    if t_frac < 1.0 and cursor_on:
+        shown_title += "|"
+    t_lines = textwrap.wrap(shown_title, width=18)[:4]
+    y = 370
+    for ln in t_lines:
+        draw.text((72, y), ln, fill=(16, 17, 20), font=f_title)
+        y += 86
+
+    # Crisp accent divider
+    y += 18
+    draw.rectangle([72, y, 220, y + 10], fill=pal["bg"])
+    y += 42
+
+    # Details reveal (55%..95% of progress)
+    details = [
+        f"ORG      :  {str(item.get('organizer') or 'Verified')[:24]}",
+        f"LOCATION :  {str(item.get('location') or 'Online')[:24]}",
+        f"PERK/PAY :  {str(item.get('perk') or 'Open now')[:24]}",
+        f"DEADLINE :  {str(item.get('deadline') or 'Apply fast')[:24]}",
+    ]
+    if progress >= 0.45:
+        d_frac = min(1.0, (progress - 0.45) / 0.45)
+        full_block = "\n".join(details)
+        shown_chars = max(1, int(round(len(full_block) * d_frac)))
+        shown_lines = full_block[:shown_chars].split("\n")
+        for i, ln in enumerate(shown_lines):
+            suffix = "|" if (d_frac < 1.0 and i == len(shown_lines) - 1 and cursor_on) else ""
+            draw.rounded_rectangle([72, y - 6, WIDTH - 72, y + 54], radius=14, fill=(255, 255, 255), outline=(224, 222, 214), width=2)
+            draw.text((98, y + 8), ln + suffix, fill=(24, 24, 27), font=f_mono)
+            y += 74
+
+    # Small tilted corner meme/anime cutout badge (fun artifact, NOT a full ad banner!)
+    if progress >= 0.35:
+        paste_cutout_sticker(img, sticker_rel, WIDTH - 196, 1210, 210, angle=-7 if rank % 2 else 7)
+
+    # Prominent Apply Link Pill (cleanly inside safe zone)
+    clean_url = str(item.get("url") or "devengers.org/jobs").replace("https://", "").replace("http://", "").replace("www.", "")
+    if len(clean_url) > 32:
+        clean_url = clean_url[:29] + "..."
+    px, py, pw, ph = 72, 1365, WIDTH - 144, 118
+    draw.rounded_rectangle([px + 8, py + 8, px + pw + 8, py + ph + 8], radius=24, fill=(14, 15, 18))
+    draw.rounded_rectangle([px, py, px + pw, py + ph], radius=24, fill=(217, 240, 90), outline=(14, 15, 18), width=4)
+    draw.text((px + 30, py + 16), "APPLY LINK (ALSO IN CAPTION)", fill=(20, 20, 19), font=load_font(22, "bold"))
+    draw.text((px + 30, py + 54), clean_url, fill=(10, 10, 12), font=f_url)
+
+    return img
+
+
+def draw_cta_frame() -> Image.Image:
     img = Image.new("RGB", (WIDTH, HEIGHT), (217, 240, 90))
     draw = ImageDraw.Draw(img)
-    f_l = load_font(82, "light")
-    f_b = load_font(104, "heavy")
-    lines = [("Links in caption", f_l), ("COPY & APPLY", f_b), (domain, f_l)]
+    f_l = load_font(76, "light")
+    f_b = load_font(104, "bold")
+    lines = [("All 3 apply links", f_l), ("IN CAPTION", f_b), ("Save before deadlines", f_l)]
     heights = [text_size(draw, t, f)[1] for t, f in lines]
-    y = HEIGHT // 2 - (sum(heights) + 28 * (len(lines) - 1)) // 2
+    y = HEIGHT // 2 - (sum(heights) + 30 * (len(lines) - 1)) // 2
     for (t, f), h in zip(lines, heights):
         w, _ = text_size(draw, t, f)
         draw.text(((WIDTH - w) // 2, y), t, fill=(14, 15, 18), font=f)
-        y += h + 28
-    img.save(out_path, "PNG")
+        y += h + 30
+    return img
 
 
-def build_asset_frame(asset_rel: str, pill_label: str, pill_url: str, out_path: Path) -> None:
-    asset_path = ASSETS_DIR / asset_rel
-    if asset_path.exists():
-        src = Image.open(asset_path).convert("RGB")
-        canvas = fit_cover_9_16(src)
-    else:
-        canvas = Image.new("RGB", (WIDTH, HEIGHT), (16, 18, 22))
-    draw = ImageDraw.Draw(canvas)
-    draw_link_pill(draw, pill_label, pill_url)
-    canvas.save(out_path, "PNG")
+def encode_sequence_to_mp4(frames_dir: Path, fps: int, out_mp4: Path) -> None:
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-framerate", str(fps),
+            "-i", str(frames_dir / "frame_%04d.png"),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-pix_fmt", "yuv420p", "-r", "30", "-an",
+            str(out_mp4),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
 
 
 def generate_sfx_wavs(tmp_dir: Path) -> dict[str, Path]:
-    """Synthesize crisp, real-feeling motion-graphic SFX via FFmpeg lavfi."""
     sfx: dict[str, Path] = {}
 
-    # 1. Whoosh sweep (transition cut)
-    whoosh = tmp_dir / "whoosh.wav"
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-f", "lavfi",
-            "-i", "anoisesrc=color=pink:amplitude=0.75:sample_rate=44100:duration=0.25",
-            "-af", "bandpass=f=1500:width_type=h:w=950,afade=t=in:st=0:d=0.05,afade=t=out:st=0.07:d=0.18,volume=0.45",
-            "-ar", "44100", "-ac", "2", str(whoosh),
-        ],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    sfx["whoosh"] = whoosh
+    def make(name: str, src: str, af: str) -> None:
+        p = tmp_dir / f"{name}.wav"
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "lavfi", "-i", src, "-af", af, "-ar", "44100", "-ac", "2", str(p)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        sfx[name] = p
 
-    # 2. Pop-up blip (rising crisp bubble/UI pop)
-    pop = tmp_dir / "pop.wav"
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-f", "lavfi",
-            "-i", "aevalsrc=exprs='0.55*sin(2*PI*(320+980*t)*t)*exp(-22*t)':s=44100:d=0.14",
-            "-af", "volume=0.65",
-            "-ar", "44100", "-ac", "2", str(pop),
-        ],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    sfx["pop"] = pop
-
-    # 3. Sub-hit / bass drop (hook & CTA punch)
-    hit = tmp_dir / "hit.wav"
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-f", "lavfi",
-            "-i", "aevalsrc=exprs='0.75*sin(2*PI*(130*exp(-6*t))*t)*exp(-5.5*t)':s=44100:d=0.42",
-            "-af", "lowpass=f=240,volume=0.7",
-            "-ar", "44100", "-ac", "2", str(hit),
-        ],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    sfx["hit"] = hit
-
-    # 4. Bright chime ding (meme/feature reveal)
-    ding = tmp_dir / "ding.wav"
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-f", "lavfi",
-            "-i", "aevalsrc=exprs='0.35*(sin(2*PI*1046.5*t)+0.5*sin(2*PI*1567.98*t))*exp(-8*t)':s=44100:d=0.38",
-            "-af", "volume=0.55",
-            "-ar", "44100", "-ac", "2", str(ding),
-        ],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    sfx["ding"] = ding
+    # Mechanical keyboard click (crisp short tick)
+    make("key", "anoisesrc=color=white:amplitude=0.55:sample_rate=44100:duration=0.032",
+         "highpass=f=2400,afade=t=out:st=0.004:d=0.028,volume=0.38")
+    # Whoosh sweep
+    make("whoosh", "anoisesrc=color=pink:amplitude=0.75:sample_rate=44100:duration=0.26",
+         "bandpass=f=1500:width_type=h:w=900,afade=t=in:st=0:d=0.05,afade=t=out:st=0.07:d=0.19,volume=0.45")
+    # Pop-up blip
+    make("pop", "aevalsrc=exprs='0.55*sin(2*PI*(340+960*t)*t)*exp(-22*t)':s=44100:d=0.14", "volume=0.62")
+    # Sub-hit bass drop
+    make("hit", "aevalsrc=exprs='0.78*sin(2*PI*(128*exp(-6*t))*t)*exp(-5.2*t)':s=44100:d=0.42", "lowpass=f=240,volume=0.72")
+    # Bright chime ding
+    make("ding", "aevalsrc=exprs='0.35*(sin(2*PI*1046.5*t)+0.5*sin(2*PI*1567.98*t))*exp(-8*t)':s=44100:d=0.36", "volume=0.52")
 
     return sfx
 
@@ -220,62 +291,112 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
     music_enabled = bool(project.get("musicEnabled", True))
     sfx_enabled = bool(project.get("sfxEnabled", True))
 
-    url_badge = str(project.get("urlBadge") or "devengers.org").replace("https://", "").replace("www.", "").split("/")[0]
-    hook_text = (project.get("scenes") or [{}])[0].get("headline") or "Still applying\nthe old way?"
+    opportunities = project.get("opportunities") or []
+    if not opportunities:
+        # Fallback cleanly from scenes if called via legacy JSON
+        scenes = project.get("scenes") or []
+        opportunities = [
+            {
+                "category": s.get("label", "DROP"),
+                "title": s.get("headline", "Live Opportunity"),
+                "organizer": project.get("brandHandle", "Devengers"),
+                "location": "Online / Remote",
+                "perk": (s.get("chips") or ["Open now"])[0],
+                "deadline": "Apply soon",
+                "url": project.get("urlBadge", "https://www.devengers.org/jobs"),
+            }
+            for s in scenes[:3]
+        ]
+    opportunities = opportunities[:3]
+
+    stickers = ["memes/6.webp", "dsa/1.jpg", "memes/5.webp"]
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     (output_path.parent / "captions.vtt").write_text("WEBVTT\n\n", encoding="utf-8")
 
-    # Fast, punchy ~25.5s reel sequence using ALL 9 real uploaded posters/memes
-    shots = [
-        ("hook", "", "", "", 2.4, ["hit", "pop"]),
-        ("asset", "memes/1.webp", "LIVE EVENTS & HACKATHONS", "devengers.org/events", 3.0, ["whoosh", "pop"]),
-        ("asset", "dsa/1.jpg", "DAILY DSA CHALLENGE", "devengers.org/dsa", 2.9, ["whoosh", "ding"]),
-        ("asset", "memes/6.webp", "DSA GRIND + MEMES", "devengers.org/dsa", 2.8, ["whoosh", "pop"]),
-        ("asset", "memes/4.webp", "DEVCIRCLE NETWORK", "devengers.org/devcircle", 2.9, ["whoosh", "pop"]),
-        ("asset", "dsa/2.jpg", "510+ FREE DSA SHEET", "devengers.org/dsa", 2.8, ["whoosh", "ding"]),
-        ("asset", "memes/3.webp", "CAMPUS PYQs & NOTES", "devengers.org/campus", 2.9, ["whoosh", "pop"]),
-        ("asset", "memes/5.webp", "PROJECT GALLERY", "devengers.org/gallery", 2.9, ["whoosh", "ding"]),
-        ("cta", "", "", "", 2.9, ["hit", "ding"]),
-    ]
-
-    with tempfile.TemporaryDirectory(prefix="socialwala_vid_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="socialwala_reel_") as tmp:
         tmp_dir = Path(tmp)
         segment_paths: list[Path] = []
         sfx_events: list[tuple[float, str]] = []
         cumulative = 0.0
+        fps = 12  # Crisp snappy typewriter cadence, super fast encode
 
-        for idx, (kind, rel, label, url, dur, cues) in enumerate(shots):
-            png_path = tmp_dir / f"shot_{idx}.png"
-            seg_mp4 = tmp_dir / f"shot_{idx}.mp4"
-            frames = int(round(dur * 30))
+        # 1. Hook (2.4s)
+        hook_dir = tmp_dir / "seg_hook"
+        hook_dir.mkdir()
+        hook_text = "Most students miss #1.\n3 viral drops live today."
+        hook_frames = int(2.4 * fps)
+        for f_idx in range(hook_frames):
+            frac = min(1.0, (f_idx + 1) / max(1, hook_frames - 6))
+            shown = hook_text[: max(1, int(round(len(hook_text) * frac)))]
+            draw_hook_frame(shown, cursor_on=(f_idx % 4 < 2)).save(hook_dir / f"frame_{f_idx:04d}.png")
+        hook_mp4 = tmp_dir / "seg_hook.mp4"
+        encode_sequence_to_mp4(hook_dir, fps, hook_mp4)
+        segment_paths.append(hook_mp4)
+        sfx_events.append((0.0, "hit"))
+        for k in range(2, 16, 2):
+            sfx_events.append((0.15 + k * 0.08, "key"))
+        cumulative += 2.4
 
-            if kind == "hook":
-                draw_hook_frame(hook_text, png_path)
-            elif kind == "cta":
-                draw_cta_frame(url_badge, png_path)
-            else:
-                build_asset_frame(rel, label, url, png_path)
+        # 2. Three-part countdown: Suspense -> Typewriter Reveal + Details
+        for idx, opp in enumerate(opportunities):
+            rank = idx + 1
+            pal = PART_PALETTES[idx % len(PART_PALETTES)]
+            sticker_rel = stickers[idx % len(stickers)]
 
-            # Fast energetic push-in zoom so every frame feels alive
-            vf = (
-                f"zoompan=z='min(zoom+0.0008,1.07)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"d={frames}:s=1080x1920:fps=30,format=yuv420p"
+            # 2a. Suspense card (1.8s)
+            susp_dir = tmp_dir / f"seg_susp_{rank}"
+            susp_dir.mkdir()
+            susp_img = draw_suspense_frame(
+                rank,
+                str(opp.get("category") or "Opportunity"),
+                f"{opp.get('location') or 'Online'} • {opp.get('perk') or 'Verified'}",
+                pal,
             )
-            subprocess.run(
-                [
-                    "ffmpeg", "-y", "-loop", "1", "-i", str(png_path),
-                    "-t", f"{dur:.2f}", "-vf", vf,
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
-                    "-pix_fmt", "yuv420p", "-r", "30", "-an", str(seg_mp4),
-                ],
-                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-            segment_paths.append(seg_mp4)
-            for cue_i, cue_name in enumerate(cues):
-                sfx_events.append((cumulative + cue_i * 0.16, cue_name))
-            cumulative += dur
+            susp_frames = int(1.8 * fps)
+            for f_idx in range(susp_frames):
+                susp_img.save(susp_dir / f"frame_{f_idx:04d}.png")
+            susp_mp4 = tmp_dir / f"seg_susp_{rank}.mp4"
+            encode_sequence_to_mp4(susp_dir, fps, susp_mp4)
+            segment_paths.append(susp_mp4)
+            sfx_events.append((cumulative, "whoosh"))
+            sfx_events.append((cumulative + 0.08, "hit"))
+            cumulative += 1.8
 
+            # 2b. Typewriter reveal + details (4.4s)
+            det_dir = tmp_dir / f"seg_det_{rank}"
+            det_dir.mkdir()
+            det_frames = int(4.4 * fps)
+            for f_idx in range(det_frames):
+                prog = min(1.0, (f_idx + 1) / max(1, det_frames - 10))
+                draw_detail_typed_frame(rank, opp, pal, prog, cursor_on=(f_idx % 4 < 2), sticker_rel=sticker_rel).save(
+                    det_dir / f"frame_{f_idx:04d}.png"
+                )
+            det_mp4 = tmp_dir / f"seg_det_{rank}.mp4"
+            encode_sequence_to_mp4(det_dir, fps, det_mp4)
+            segment_paths.append(det_mp4)
+            sfx_events.append((cumulative, "pop"))
+            for k in range(1, 18, 2):
+                sfx_events.append((cumulative + 0.12 + k * 0.14, "key"))
+            sfx_events.append((cumulative + 1.55, "pop"))
+            sfx_events.append((cumulative + 3.1, "ding"))
+            cumulative += 4.4
+
+        # 3. Closing CTA (2.2s)
+        cta_dir = tmp_dir / "seg_cta"
+        cta_dir.mkdir()
+        cta_img = draw_cta_frame()
+        for f_idx in range(int(2.2 * fps)):
+            cta_img.save(cta_dir / f"frame_{f_idx:04d}.png")
+        cta_mp4 = tmp_dir / "seg_cta.mp4"
+        encode_sequence_to_mp4(cta_dir, fps, cta_mp4)
+        segment_paths.append(cta_mp4)
+        sfx_events.append((cumulative, "whoosh"))
+        sfx_events.append((cumulative + 0.1, "hit"))
+        sfx_events.append((cumulative + 0.25, "ding"))
+        cumulative += 2.2
+
+        # Concat all video segments
         concat_list = tmp_dir / "concat.txt"
         concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in segment_paths), encoding="utf-8")
         raw_concat = tmp_dir / "concat_video.mp4"
@@ -300,14 +421,13 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
 
         if music_enabled:
             fade_out_start = max(0.2, total_dur - 1.2)
-            # Subtle upbeat rhythmic pulse bed (zero voiceover)
             pad_expr = (
-                "0.16*sin(2*PI*174.61*t)+0.10*sin(2*PI*220.0*t)+"
-                "0.08*sin(2*PI*261.63*t)+0.06*sin(2*PI*329.63*t)*(0.5+0.5*sin(2*PI*2.2*t))"
+                "0.14*sin(2*PI*174.61*t)+0.09*sin(2*PI*220.0*t)+"
+                "0.07*sin(2*PI*261.63*t)+0.05*sin(2*PI*329.63*t)*(0.5+0.5*sin(2*PI*2.4*t))"
             )
             inputs += ["-f", "lavfi", "-i", f"aevalsrc=exprs='{pad_expr}':s=44100:d={total_dur:.3f}"]
             filter_parts.append(
-                f"[{next_idx}:a]lowpass=f=1200,volume=0.22,"
+                f"[{next_idx}:a]lowpass=f=1200,volume=0.20,"
                 f"afade=t=in:st=0:d=0.3,afade=t=out:st={fade_out_start:.3f}:d=1.1,"
                 f"aformat=sample_rates=44100:channel_layouts=stereo[music]"
             )
@@ -316,7 +436,8 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
 
         if sfx_enabled:
             sfx_files = generate_sfx_wavs(tmp_dir)
-            for s_idx, (ts, name) in enumerate(sfx_events):
+            # Keep total ffmpeg inputs modest & fast
+            for s_idx, (ts, name) in enumerate(sfx_events[:60]):
                 delay_ms = max(0, int(round(ts * 1000)))
                 inputs += ["-i", str(sfx_files[name])]
                 lbl = f"sfx{s_idx}"
@@ -327,13 +448,15 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
                 mix_labels.append(f"[{lbl}]")
                 next_idx += 1
 
-        if len(mix_labels) == 1:
-            audio_map = mix_labels[0]
-        else:
+        audio_map = (
+            mix_labels[0]
+            if len(mix_labels) == 1
+            else "[aout]"
+        )
+        if len(mix_labels) > 1:
             filter_parts.append(
                 f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
             )
-            audio_map = "[aout]"
 
         subprocess.run(
             [
@@ -349,10 +472,10 @@ async def render_project(input_path: Path, output_path: Path, _voice: str) -> No
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render fast ~25.5s meme/illustration 9:16 MP4.")
+    parser = argparse.ArgumentParser(description="Render 3-part suspense typewriter opportunity reel.")
     parser.add_argument("--input", required=True, help="Path to scene JSON file.")
     parser.add_argument("--output", required=True, help="Path to output MP4 file.")
-    parser.add_argument("--voice", default="none", help="Unused in zero-voice illustration mode.")
+    parser.add_argument("--voice", default="none", help="Unused in zero-voice mode.")
     args = parser.parse_args()
     asyncio.run(render_project(Path(args.input), Path(args.output), args.voice))
 
