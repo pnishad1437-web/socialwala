@@ -412,25 +412,25 @@ def generate_sfx_wavs(tmp_dir: Path) -> dict[str, Path]:
         )
         sfx[name] = p
 
-    # 1. Three pitch-varied mechanical keyboard tactile clacks (Cherry MX style, natural non-robotic typing)
-    make("key_low", "anoisesrc=color=white:amplitude=0.7:sample_rate=44100:duration=0.042",
-         "bandpass=f=1850:width_type=h:w=1100,afade=t=in:st=0:d=0.002,afade=t=out:st=0.006:d=0.036,volume=0.34")
-    make("key_mid", "anoisesrc=color=white:amplitude=0.7:sample_rate=44100:duration=0.038",
-         "bandpass=f=2450:width_type=h:w=1250,afade=t=in:st=0:d=0.002,afade=t=out:st=0.005:d=0.033,volume=0.32")
-    make("key_hi", "anoisesrc=color=white:amplitude=0.65:sample_rate=44100:duration=0.034",
-         "bandpass=f=3100:width_type=h:w=1400,afade=t=in:st=0:d=0.002,afade=t=out:st=0.004:d=0.030,volume=0.30")
-    # 2. Screen-change sliding swoosh (smooth air-slide Doppler feel for card transitions)
-    make("slide", "anoisesrc=color=pink:amplitude=0.9:sample_rate=44100:duration=0.34",
-         "bandpass=f=950:width_type=h:w=700,afade=t=in:st=0:d=0.08,afade=t=out:st=0.11:d=0.23,volume=0.46")
+    # 1. Subtle soft mechanical keyboard clicks (clean background texture, never clips)
+    make("key_low", "anoisesrc=color=white:amplitude=0.4:sample_rate=44100:duration=0.036",
+         "bandpass=f=1850:width_type=h:w=1000,afade=t=in:st=0:d=0.002,afade=t=out:st=0.005:d=0.031,volume=0.14")
+    make("key_mid", "anoisesrc=color=white:amplitude=0.4:sample_rate=44100:duration=0.034",
+         "bandpass=f=2400:width_type=h:w=1100,afade=t=in:st=0:d=0.002,afade=t=out:st=0.005:d=0.029,volume=0.13")
+    make("key_hi", "anoisesrc=color=white:amplitude=0.38:sample_rate=44100:duration=0.032",
+         "bandpass=f=3000:width_type=h:w=1200,afade=t=in:st=0:d=0.002,afade=t=out:st=0.004:d=0.028,volume=0.12")
+    # 2. Gentle screen-change sliding swoosh
+    make("slide", "anoisesrc=color=pink:amplitude=0.5:sample_rate=44100:duration=0.30",
+         "bandpass=f=950:width_type=h:w=650,afade=t=in:st=0:d=0.07,afade=t=out:st=0.09:d=0.21,volume=0.22")
     # 3. Crisp transition whoosh
-    make("whoosh", "anoisesrc=color=pink:amplitude=0.8:sample_rate=44100:duration=0.24",
-         "bandpass=f=1800:width_type=h:w=1100,afade=t=in:st=0:d=0.04,afade=t=out:st=0.06:d=0.18,volume=0.38")
-    # 4. Pop-up blip (UI card / sticker entrance)
-    make("pop", "aevalsrc=exprs='0.52*sin(2*PI*(360+1040*t)*t)*exp(-24*t)':s=44100:d=0.13", "volume=0.48")
-    # 5. Sub-hit bass punch (weight on Hook / 01-02-03 / CTA without drowning voice)
-    make("hit", "aevalsrc=exprs='0.75*sin(2*PI*(122*exp(-6*t))*t)*exp(-5.4*t)':s=44100:d=0.42", "lowpass=f=220,volume=0.46")
-    # 6. Bright chime ding (apply link ready cue)
-    make("ding", "aevalsrc=exprs='0.34*(sin(2*PI*1046.5*t)+0.5*sin(2*PI*1567.98*t))*exp(-8*t)':s=44100:d=0.36", "volume=0.34")
+    make("whoosh", "anoisesrc=color=pink:amplitude=0.45:sample_rate=44100:duration=0.22",
+         "bandpass=f=1600:width_type=h:w=900,afade=t=in:st=0:d=0.04,afade=t=out:st=0.06:d=0.16,volume=0.18")
+    # 4. Soft UI pop
+    make("pop", "aevalsrc=exprs='0.35*sin(2*PI*(360+900*t)*t)*exp(-24*t)':s=44100:d=0.12", "volume=0.22")
+    # 5. Soft sub-hit bass pulse
+    make("hit", "aevalsrc=exprs='0.45*sin(2*PI*(118*exp(-6*t))*t)*exp(-5.8*t)':s=44100:d=0.36", "lowpass=f=200,volume=0.22")
+    # 6. Soft chime ding
+    make("ding", "aevalsrc=exprs='0.22*(sin(2*PI*1046.5*t)+0.4*sin(2*PI*1567.98*t))*exp(-8*t)':s=44100:d=0.32", "volume=0.18")
 
     return sfx
 
@@ -444,28 +444,15 @@ BACKUP_FREE_ELEVENLABS_VOICE = "pNInz6obpgDQGcFmaJgB"   # Adam (premade backup)
 
 async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-IN-PrabhatNeural") -> str | None:
     """
-    Permanent 3-layer voice fallback so a video NEVER renders silently:
-      1. Owner's configured ELEVENLABS_VOICE_ID
-      2. ElevenLabs free premade voice (Adam) on 402 paid_plan_required
-      3. Free Edge-TTS Indian English neural voice (+18% fast cadence)
+    Clean, natural, ZERO-distortion voiceover:
+      1. ElevenLabs Brian (smooth, warm, realistic human voice on free API) -> Adam -> custom
+      2. Clean Edge-TTS Indian English (natural +8% rate, 0Hz pitch — zero robotic artifacts)
     """
-    # Use native Indian English male Edge-TTS with energetic viral Shorts prosody (+18% rate, +4Hz pitch)
-    try:
-        comm = edge_tts.Communicate(text=text, voice="en-IN-PrabhatNeural", rate="+18%", pitch="+4Hz")
-        await comm.save(str(out_path))
-        if out_path.exists() and out_path.stat().st_size > 512:
-            print(f"Voice OK: Edge-TTS (en-IN-PrabhatNeural +18% +4Hz, {out_path.stat().st_size} bytes)")
-            return "edge-tts:en-IN-PrabhatNeural"
-    except Exception as exc:
-        print(f"Edge-TTS Indian English failed: {type(exc).__name__}")
-
-    # Backup: ElevenLabs (Brian -> Adam -> custom)
     api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     raw_voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "")
     voice_id = re.sub(r"[^a-zA-Z0-9_-]", "", raw_voice_id)
 
     if api_key:
-        # Default directly to Brian (premade free API voice, crisp on eleven_multilingual_v2 Hinglish)
         candidates: list[str] = [DEFAULT_FREE_ELEVENLABS_VOICE, BACKUP_FREE_ELEVENLABS_VOICE]
         if voice_id and _VOICE_ID_RE.match(voice_id) and voice_id not in candidates:
             candidates.append(voice_id)
@@ -477,9 +464,9 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
                     "text": text,
                     "model_id": model_id,
                     "voice_settings": {
-                        "stability": 0.45,
-                        "similarity_boost": 0.80,
-                        "style": 0.25,
+                        "stability": 0.55,
+                        "similarity_boost": 0.78,
+                        "style": 0.15,
                         "use_speaker_boost": True,
                     },
                 }).encode("utf-8")
@@ -514,14 +501,21 @@ async def synthesize_voice_mp3(text: str, out_path: Path, edge_voice: str = "en-
                     except Exception:
                         pass
                     print(f"ElevenLabs HTTPError {exc.code} ({vid}/{model_id}): {detail}")
-                    if exc.code in (401, 403):
-                        break
-                    if exc.code == 402:
-                        # Skip straight to next voice candidate (e.g., free premade voice)
+                    if exc.code in (401, 403, 402):
                         break
                 except (urllib.error.URLError, TimeoutError, OSError) as exc:
                     print(f"ElevenLabs error ({vid}/{model_id}): {type(exc).__name__}")
                     break
+
+    # Clean, untouched Edge-TTS Indian English fallback (zero pitch shift / zero distortion)
+    try:
+        comm = edge_tts.Communicate(text=text, voice="en-IN-PrabhatNeural", rate="+8%", pitch="+0Hz")
+        await comm.save(str(out_path))
+        if out_path.exists() and out_path.stat().st_size > 512:
+            print(f"Voice OK: Edge-TTS (en-IN-PrabhatNeural +8%, {out_path.stat().st_size} bytes)")
+            return "edge-tts:en-IN-PrabhatNeural"
+    except Exception as exc:
+        print(f"Edge-TTS Indian English failed: {type(exc).__name__}")
 
     return None
 
@@ -540,28 +534,8 @@ def ffprobe_duration(path: Path) -> float:
         return 3.5
 
 
-def speed_up_audio(src: Path, dst: Path, tempo: float = 1.04) -> Path:
-    """Polish voiceover with crisp studio presence EQ + gentle compression & subtle tempo punch."""
-    try:
-        af = (
-            f"atempo={tempo:.2f},"
-            "highpass=f=85,"
-            "equalizer=f=3200:t=q:w=1.4:g=3.0,"
-            "acompressor=threshold=-16dB:ratio=2.5:attack=5:release=60"
-        )
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-i", str(src),
-                "-af", af,
-                "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "3",
-                str(dst),
-            ],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        if dst.exists() and dst.stat().st_size > 512:
-            return dst
-    except Exception:
-        pass
+def speed_up_audio(src: Path, dst: Path, _tempo: float = 1.0) -> Path:
+    """Keep voiceover completely pure & natural (zero EQ/pitch/compressor distortion)."""
     return src
 
 
@@ -683,24 +657,15 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         # Permanent 3-layer voiceover: Adam -> custom ElevenLabs -> Edge-TTS (+18%)
         edge_choice = edge_voice if edge_voice and edge_voice != "none" else "en-IN-PrabhatNeural"
 
-        # 1. Hook — jump straight into the #1 viral opportunity / hackathon (zero slow intro!)
-        top_opp = opportunities[0]
-        top_perk_spoken = humanize_perk_for_speech(str(top_opp.get("perk") or ""))
-        top_cat = str(top_opp.get("category") or "Opportunity").strip()
-        top_title = str(top_opp.get("title") or "This opening").strip()
-
-        if top_perk_spoken:
-            hook_spoken = f"STOP scrolling! {top_perk_spoken} up for grabs — {top_title} is LIVE right now, plus two more drops!"
-            hook_text = f"{top_perk_spoken.upper()}\n+ 2 live drops!"
-        else:
-            hook_spoken = f"STOP scrolling! {top_cat} alert — {top_title} is LIVE right now, plus two more drops!"
-            hook_text = f"{top_cat.upper()} ALERT\n+ 2 live drops!"
+        # 1. Clean, smooth natural creator intro (no robotic shouting or awkward pauses!)
+        hook_spoken = "Hello everyone! Here are the top three opportunities for you."
+        hook_text = "Top 3 opportunities\nfor you today."
 
         hook_vo_raw = tmp_dir / "vo_hook_raw.mp3"
         hook_vo_fast = tmp_dir / "vo_hook.mp3"
         hook_has_vo = await synthesize_voice_mp3(hook_spoken, hook_vo_raw, edge_choice)
-        hook_audio_path = speed_up_audio(hook_vo_raw, hook_vo_fast, 1.04) if hook_has_vo else None
-        hook_dur = (ffprobe_duration(hook_audio_path) + 0.22) if hook_audio_path else 2.4
+        hook_audio_path = speed_up_audio(hook_vo_raw, hook_vo_fast, 1.0) if hook_has_vo else None
+        hook_dur = (ffprobe_duration(hook_audio_path) + 0.25) if hook_audio_path else 2.6
         if hook_audio_path:
             voice_events.append((0.06, hook_audio_path))
 
@@ -837,8 +802,8 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             )
             inputs += ["-f", "lavfi", "-i", f"aevalsrc=exprs='{pad_expr}':s=44100:d={total_dur:.3f}"]
             filter_parts.append(
-                f"[{next_idx}:a]lowpass=f=1100,volume=0.14,"
-                f"afade=t=in:st=0:d=0.3,afade=t=out:st={fade_out_start:.3f}:d=1.1,"
+                f"[{next_idx}:a]lowpass=f=1000,volume=0.08,"
+                f"afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_start:.3f}:d=1.1,"
                 f"aformat=sample_rates=44100:channel_layouts=stereo[music]"
             )
             mix_labels.append("[music]")
@@ -865,7 +830,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
             lbl = f"vo{v_idx}"
             filter_parts.append(
                 f"[{next_idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,"
-                f"volume=1.45,adelay={delay_ms}|{delay_ms}[{lbl}]"
+                f"volume=1.0,adelay={delay_ms}|{delay_ms}[{lbl}]"
             )
             mix_labels.append(f"[{lbl}]")
             next_idx += 1
@@ -877,7 +842,7 @@ async def render_project(input_path: Path, output_path: Path, edge_voice: str) -
         )
         if len(mix_labels) > 1:
             filter_parts.append(
-                f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
+                f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.90[aout]"
             )
 
         subprocess.run(
