@@ -295,40 +295,55 @@ _VOICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
 def synthesize_elevenlabs_mp3(text: str, out_path: Path) -> bool:
     """Optional cloned-voice TTS via ElevenLabs API (uses env secrets only)."""
     api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "").strip()
+    # Strip any accidental invisible whitespace / line-separator characters (e.g. \u2028)
+    raw_voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "")
+    voice_id = re.sub(r"[^a-zA-Z0-9_-]", "", raw_voice_id)
     if not api_key or not voice_id or not _VOICE_ID_RE.match(voice_id):
+        print(f"ElevenLabs skipped: missing/invalid key or voice_id (len={len(voice_id)})")
         return False
 
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-    payload = json.dumps({
-        "text": text,
-        "model_id": "eleven_turbo_v2_5",
-        "voice_settings": {
-            "stability": 0.45,
-            "similarity_boost": 0.80,
-            "style": 0.25,
-            "use_speaker_boost": True,
-        },
-    }).encode("utf-8")
+    for model_id in ("eleven_multilingual_v2", "eleven_turbo_v2_5"):
+        payload = json.dumps({
+            "text": text,
+            "model_id": model_id,
+            "voice_settings": {
+                "stability": 0.45,
+                "similarity_boost": 0.80,
+                "style": 0.25,
+                "use_speaker_boost": True,
+            },
+        }).encode("utf-8")
 
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        method="POST",
-        headers={
-            "xi-api-key": api_key,
-            "Content-Type": "application/json",
-            "Accept": "audio/mpeg",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            audio = resp.read()
-            if len(audio) > 512:
-                out_path.write_bytes(audio)
-                return True
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        print(f"ElevenLabs skipped (falling back to SFX-only): {type(exc).__name__}")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            method="POST",
+            headers={
+                "xi-api-key": api_key,
+                "Content-Type": "application/json",
+                "Accept": "audio/mpeg",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                audio = resp.read()
+                if len(audio) > 512:
+                    out_path.write_bytes(audio)
+                    print(f"ElevenLabs OK ({model_id}, {len(audio)} bytes)")
+                    return True
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", errors="ignore")[:180].replace(api_key, "[redacted]")
+            except Exception:
+                pass
+            print(f"ElevenLabs HTTPError {exc.code} ({model_id}): {detail}")
+            if exc.code in (401, 403, 404):
+                break
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            print(f"ElevenLabs skipped ({model_id}): {type(exc).__name__}")
+            break
     return False
 
 
