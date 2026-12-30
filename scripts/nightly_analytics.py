@@ -27,11 +27,15 @@ def fetch_ig_stats(label: str, ig_id: str, token: str) -> dict | None:
     if not ig_id or not token:
         return None
     try:
-        url = (
-            f"https://graph.facebook.com/v21.0/{urllib.parse.quote(ig_id)}/media"
-            f"?fields=id,caption,media_type,like_count,comments_count,timestamp&limit=10"
+        query = urllib.parse.urlencode(
+            {
+                "fields": "id,caption,media_type,like_count,comments_count,timestamp",
+                "limit": "10",
+                "access_token": token,
+            }
         )
-        data = fetch_json(url, headers={"Authorization": f"Bearer {token}"})
+        url = f"https://graph.facebook.com/v21.0/{urllib.parse.quote(ig_id)}/media?{query}"
+        data = fetch_json(url)
         items = data.get("data") or []
         if not items:
             return {"account": label, "posts": 0, "total_likes": 0, "total_comments": 0}
@@ -50,10 +54,54 @@ def fetch_ig_stats(label: str, ig_id: str, token: str) -> dict | None:
             "top_likes": int(top.get("like_count") or 0),
         }
     except urllib.error.HTTPError as exc:
-        print(f"IG stats skipped for {label}: HTTP {exc.code}", file=sys.stderr)
+        detail = ""
+        try:
+            err_json = json.loads(exc.read().decode("utf-8", errors="replace"))
+            e = err_json.get("error") or {}
+            if e.get("message"):
+                detail = f" — {str(e['message'])[:140]} (code {e.get('code')})"
+        except Exception:
+            pass
+        print(f"IG stats skipped for {label}: HTTP {exc.code}{detail}", file=sys.stderr)
         return None
     except Exception as exc:
         print(f"IG stats skipped for {label}: {exc}", file=sys.stderr)
+        return None
+
+
+def generate_gemini_upgrades(stats_summary: str, gemini_key: str) -> str | None:
+    if not gemini_key:
+        return None
+    try:
+        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(model)}:generateContent"
+        prompt = (
+            "You are Socialwala's nightly growth strategist for two Indian student/developer brands: "
+            "Devengers (devengers.org — free jobs, internships, hackathons) and Webhurry (webhurry.com — free on-device tools). "
+            "Based on the latest stats below, write 3 concise, concrete, high-ROI improvements for tomorrow's posts, hooks, hashtags, and format. "
+            "Use bullet points. No fluff.\n\n"
+            f"{stats_summary}"
+        )
+        body = json.dumps(
+            {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.4, "maxOutputTokens": 400},
+            }
+        ).encode("utf-8")
+        data = fetch_json(
+            url,
+            headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
+            data=body,
+            method="POST",
+        )
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return None
+        parts = (candidates[0].get("content") or {}).get("parts") or []
+        text = "".join(str(p.get("text") or "") for p in parts).strip()
+        return text or None
+    except Exception as exc:
+        print(f"Gemini self-upgrade skipped: {exc}", file=sys.stderr)
         return None
 
 
@@ -155,7 +203,14 @@ def main() -> int:
         )
 
     if len(report_lines) == 2:
-        report_lines.append("- No analytics API secrets configured yet — add `META_IG_*` or `YOUTUBE_*` in GitHub Secrets for nightly insights.")
+        report_lines.append("- No analytics API stats returned yet — verify `META_IG_ACCESS_TOKEN` matches Vercel exactly.")
+    else:
+        gemini_tips = generate_gemini_upgrades(
+            "\n".join(report_lines),
+            os.environ.get("GEMINI_API_KEY", "").strip(),
+        )
+        if gemini_tips:
+            report_lines.extend(["", "### Gemini Self-Upgrade Recommendations for Tomorrow", gemini_tips])
 
     summary = "\n".join(report_lines)
     print(summary)
