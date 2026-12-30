@@ -273,26 +273,34 @@ export default function DashboardClient() {
         }
         let directUrl = "/";
         let notifBody = "Tap to open directly and post.";
+        let actionTitle = "Open App →";
         if (slot.channel === "linkedin_devengers") {
           directUrl = getLinkedInCompanyUrl("devengers");
-          notifBody = "Tap to open Devengers LinkedIn Page directly.";
+          notifBody = "Devengers post ready — tap below to open LinkedIn.";
+          actionTitle = "Open LinkedIn →";
         } else if (slot.channel === "linkedin_webhurry") {
           directUrl = getLinkedInCompanyUrl("webhurry");
-          notifBody = "Tap to open Webhurry LinkedIn Page directly.";
+          notifBody = "Webhurry static poster ready — tap below to open LinkedIn.";
+          actionTitle = "Open LinkedIn →";
         } else if (slot.channel === "whatsapp_devengers") {
           directUrl = buildWhatsAppShareUrl(item.content);
-          notifBody = "Tap to open Devengers WhatsApp Channel directly.";
+          notifBody = "2 clean drops ready — tap below to open WhatsApp Channel.";
+          actionTitle = "Open WhatsApp →";
         } else if (slot.channel === "x_personal") {
           directUrl = buildXIntentUrl(item.content, item.links);
-          notifBody = "Tap to open X composer with text + links pre-filled.";
+          notifBody = "Text + apply links ready — tap below to open X.";
+          actionTitle = "Open X →";
         }
 
-        const notifOptions = {
+        const notifOptions: NotificationOptions & {
+          actions?: Array<{ action: string; title: string }>;
+        } = {
           body: notifBody,
-          icon: "/icons/icon-192.png",
-          badge: "/icons/icon-192.png",
+          icon: "/icons/icon-192.webp",
+          badge: "/icons/icon-192.webp",
           tag: `socialwala-${activeBatch.date}-${slot.channel}`,
           data: { url: directUrl },
+          actions: [{ action: "open", title: actionTitle }],
         };
 
         if ("serviceWorker" in navigator) {
