@@ -41,6 +41,35 @@ function makeLog(
   };
 }
 
+function buildCarouselUrls(
+  batch: DailyBatch,
+  item: DailyBatch["items"][number]
+): string[] {
+  const baseRaw = process.env.SOCIALWALA_URL?.trim() || "https://socialwala.vercel.app";
+  const base = baseRaw.replace(/\/+$/, "");
+  const dayMatch = item.content.match(/\bDay\s+(\d+)\b/i);
+  const day = dayMatch ? dayMatch[1] : "1";
+
+  const slides = (item.carouselSlides || []).slice(0, 10);
+  if (slides.length >= 2) {
+    const total = slides.length;
+    return slides.map((s, idx) => {
+      const p = new URLSearchParams({
+        brand: "devengers",
+        day,
+        slide: String(idx + 1),
+        total: String(total),
+        tag: s.tag || "VERIFIED DROP",
+        title: s.headline || "Tech Opportunity",
+        sub: s.subhead || s.body || "Verified free opportunity on devengers.org",
+      });
+      return `${base}/api/poster?${p.toString()}`;
+    });
+  }
+
+  return [];
+}
+
 function buildPosterUrl(batch: DailyBatch, channel: PublishableChannelId): string | undefined {
   if (channel !== "instagram_devengers" && channel !== "instagram_webhurry") {
     return undefined;
@@ -220,11 +249,15 @@ export async function runBossSurveillance(batch: DailyBatch): Promise<{
     }
 
     const idempotencyKey = `boss-${batch.date}-${item.channel}`;
-    const mediaUrl = buildPosterUrl(batch, item.channel);
+    const mediaUrls =
+      item.channel === "instagram_devengers" ? buildCarouselUrls(batch, item) : [];
+    const mediaUrl =
+      mediaUrls.length >= 2 ? undefined : buildPosterUrl(batch, item.channel);
     const result = await publishToChannel({
       channel: item.channel,
       content: item.content,
       mediaUrl,
+      mediaUrls: mediaUrls.length >= 2 ? mediaUrls : undefined,
       idempotencyKey,
       batchId: batch.id,
       itemId: item.id,

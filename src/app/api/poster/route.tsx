@@ -33,6 +33,18 @@ export async function GET(req: NextRequest) {
   const themes = isWebhurry ? WEBHURRY_THEMES : DEVENGERS_THEMES;
   const theme = themes[(day - 1) % themes.length];
 
+  const slideRaw = Number(sp.get("slide") || "0");
+  const totalRaw = Number(sp.get("total") || "0");
+  const isCarouselSlide =
+    Number.isFinite(slideRaw) &&
+    Number.isFinite(totalRaw) &&
+    slideRaw >= 1 &&
+    totalRaw >= 2 &&
+    slideRaw <= totalRaw;
+  const slideBadge = isCarouselSlide
+    ? `${String(Math.floor(slideRaw)).padStart(2, "0")} / ${String(Math.floor(totalRaw)).padStart(2, "0")}`
+    : `DAY ${day}`;
+
   const tag = cleanParam(
     sp.get("tag"),
     isWebhurry ? "FREE ON-DEVICE TOOL" : "DAILY VERIFIED DROPS",
@@ -50,11 +62,17 @@ export async function GET(req: NextRequest) {
     isWebhurry
       ? "Runs 100% inside your browser. Zero uploads, zero sign-up, instant results."
       : "Fresh jobs, internships & hackathons — verified free with direct apply links.",
-    140
+    160
   );
 
   const footerLeft = isWebhurry ? "webhurry.com" : "devengers.org";
-  const footerRight = isWebhurry ? "FREE · PRIVATE · NO SIGN-UP" : "APPLY BEFORE DEADLINES";
+  const footerRight = isCarouselSlide
+    ? slideRaw < totalRaw
+      ? "SWIPE NEXT →"
+      : "SAVE & APPLY · LINKS IN BIO"
+    : isWebhurry
+    ? "FREE · PRIVATE · NO SIGN-UP"
+    : "APPLY BEFORE DEADLINES";
 
   const titleSize = title.length > 48 ? 72 : title.length > 30 ? 84 : 98;
 
@@ -106,7 +124,7 @@ export async function GET(req: NextRequest) {
               letterSpacing: "1px",
             }}
           >
-            {`DAY ${day}`}
+            {slideBadge}
           </div>
         </div>
 

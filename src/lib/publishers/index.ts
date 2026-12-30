@@ -211,6 +211,7 @@ export interface PublishRequestParams {
   batchId?: string;
   itemId?: string;
   mediaUrl?: string;
+  mediaUrls?: string[];
   dryRun?: boolean;
 }
 
@@ -314,26 +315,16 @@ async function publishX(params: {
   };
 }
 
-async function publishInstagram(params: {
-  igUserId: string;
-  token: string;
-  caption: string;
-  mediaUrl: string;
-}): Promise<{ ok: true; externalId: string; externalUrl?: string } | { ok: false; error: string }> {
-  const graphBase = "https://graph.facebook.com/v21.0";
-
-  // Step 1: Create media container
-  const createBody = new URLSearchParams({
-    image_url: params.mediaUrl,
-    caption: params.caption,
-    access_token: params.token,
-  });
-
-  const createRes = await fetch(`${graphBase}/${encodeURIComponent(params.igUserId)}/media`, {
+async function createAndParseIgContainer(
+  graphBase: string,
+  igUserId: string,
+  params: URLSearchParams
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const createRes = await fetch(`${graphBase}/${encodeURIComponent(igUserId)}/media`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: createBody.toString(),
-    signal: AbortSignal.timeout(20000),
+    body: params.toString(),
+    signal: AbortSignal.timeout(25000),
   });
 
   if (!createRes.ok) {
@@ -353,44 +344,97 @@ async function publishInstagram(params: {
   }
 
   const createData = (await createRes.json()) as { id?: string };
-  const creationId = createData.id;
-  if (!creationId) {
+  if (!createData.id) {
     return { ok: false, error: "Instagram did not return a creation container ID." };
   }
+  return { ok: true, id: createData.id };
+}
 
-  // Step 2: Poll container status_code
-  let ready = false;
+async function pollIgContainer(
+  graphBase: string,
+  creationId: string,
+  token: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
   let lastStatus = "UNKNOWN";
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     const statusRes = await fetch(
       `${graphBase}/${encodeURIComponent(creationId)}?fields=status_code`,
       {
-        headers: { Authorization: `Bearer ${params.token}` },
+        headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(15000),
       }
     );
     if (statusRes.ok) {
       const statusData = (await statusRes.json()) as { status_code?: string };
       lastStatus = statusData.status_code || "UNKNOWN";
-      if (lastStatus === "FINISHED") {
-        ready = true;
-        break;
-      }
+      if (lastStatus === "FINISHED") return { ok: true };
       if (lastStatus === "ERROR" || lastStatus === "EXPIRED") {
         return { ok: false, error: `Instagram media container failed with status ${lastStatus}.` };
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }
+  return {
+    ok: false,
+    error: `Instagram media container not ready after polling (last status: ${lastStatus}).`,
+  };
+}
 
-  if (!ready) {
-    return {
-      ok: false,
-      error: `Instagram media container not ready after polling (last status: ${lastStatus}).`,
-    };
+async function publishInstagram(params: {
+  igUserId: string;
+  token: string;
+  caption: string;
+  mediaUrl?: string;
+  mediaUrls?: string[];
+}): Promise<{ ok: true; externalId: string; externalUrl?: string } | { ok: false; error: string }> {
+  const graphBase = "https://graph.facebook.com/v21.0";
+  const carouselUrls = (params.mediaUrls || []).slice(0, 10);
+  let creationId: string;
+
+  if (carouselUrls.length >= 2) {
+    // Official Instagram Carousel Album flow
+    const childIds: string[] = [];
+    for (const slideUrl of carouselUrls) {
+      const childBody = new URLSearchParams({
+        image_url: slideUrl,
+        is_carousel_item: "true",
+        access_token: params.token,
+      });
+      const childRes = await createAndParseIgContainer(graphBase, params.igUserId, childBody);
+      if (!childRes.ok) return childRes;
+      const pollChild = await pollIgContainer(graphBase, childRes.id, params.token);
+      if (!pollChild.ok) return pollChild;
+      childIds.push(childRes.id);
+    }
+
+    const parentBody = new URLSearchParams({
+      media_type: "CAROUSEL",
+      children: childIds.join(","),
+      caption: params.caption,
+      access_token: params.token,
+    });
+    const parentRes = await createAndParseIgContainer(graphBase, params.igUserId, parentBody);
+    if (!parentRes.ok) return parentRes;
+    creationId = parentRes.id;
+  } else {
+    const singleUrl = carouselUrls[0] || params.mediaUrl;
+    if (!singleUrl) {
+      return { ok: false, error: "Instagram publishing requires at least one image URL." };
+    }
+    const createBody = new URLSearchParams({
+      image_url: singleUrl,
+      caption: params.caption,
+      access_token: params.token,
+    });
+    const singleRes = await createAndParseIgContainer(graphBase, params.igUserId, createBody);
+    if (!singleRes.ok) return singleRes;
+    creationId = singleRes.id;
   }
 
-  // Step 3: Publish container
+  const readyCheck = await pollIgContainer(graphBase, creationId, params.token);
+  if (!readyCheck.ok) return readyCheck;
+
+  // Final Step: Publish container
   const publishBody = new URLSearchParams({
     creation_id: creationId,
     access_token: params.token,
@@ -445,7 +489,11 @@ export async function publishToChannel(params: PublishRequestParams): Promise<Pu
   const isLinkedIn = params.channel === "linkedin_devengers" || params.channel === "linkedin_webhurry";
   const isInstagram = params.channel === "instagram_devengers" || params.channel === "instagram_webhurry";
 
-  if (isInstagram && (!params.mediaUrl || !isValidHttpsUrl(params.mediaUrl))) {
+  const validMediaUrls = (params.mediaUrls || []).filter(isValidHttpsUrl);
+  const hasValidMedia =
+    validMediaUrls.length > 0 || Boolean(params.mediaUrl && isValidHttpsUrl(params.mediaUrl));
+
+  if (isInstagram && !hasValidMedia) {
     return {
       httpStatus: 400,
       status: "failed",
@@ -634,7 +682,8 @@ export async function publishToChannel(params: PublishRequestParams): Promise<Pu
         igUserId: process.env[igEnvKey]!.trim(),
         token: igToken,
         caption: content,
-        mediaUrl: params.mediaUrl!,
+        mediaUrl: params.mediaUrl,
+        mediaUrls: validMediaUrls.length >= 2 ? validMediaUrls : undefined,
       });
     }
   } catch (err) {
