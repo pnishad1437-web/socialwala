@@ -212,8 +212,12 @@ export async function runBossSurveillance(batch: DailyBatch): Promise<{
     }
     checks.push("urls:PASS");
 
-    const hasDayTag = /\bDay\s+\d+\b/i.test(item.content);
-    checks.push(hasDayTag ? "day_tracker:PASS" : "day_tracker:WARN");
+    if (item.channel === "linkedin_devengers" || item.channel === "linkedin_webhurry") {
+      checks.push("day_tracker:NOT_REQUIRED");
+    } else {
+      const hasDayTag = /\bDay\s+\d+\b/i.test(item.content);
+      checks.push(hasDayTag ? "day_tracker:PASS" : "day_tracker:WARN");
+    }
 
     const idempotencyKey = `boss-${batch.date}-${item.channel}`;
     const mediaUrl = buildPosterUrl(batch, item.channel);

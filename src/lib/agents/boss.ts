@@ -224,70 +224,110 @@ function buildDeterministicOutput(params: {
     year: "numeric",
   });
 
+  const devHooks = [
+    `Plot twist: most students don't miss great tech roles because of skill.\n\nThey miss them because they find the link 5 days too late.`,
+    `You don't need 10 more job portals.\n\nYou just need 3 verified links before everyone else sees them.`,
+    `Unpopular opinion: applying to 200 random posts won't beat applying early to 3 real ones.`,
+    `Everyone waits for referrals in their DMs.\n\nMeanwhile, fresh verified openings are closing silently tonight.`,
+    `Stop scrolling past fake hiring posts and dead links.\n\nHere's what's actually open right now:`,
+  ];
+  const whHooks = [
+    `Plot twist: you're uploading your resume and ID to random servers just to finish a 10-second task.`,
+    `Most "free" online tools aren't free.\n\nThey charge you with your data and ad popups.`,
+    `Wait — why are we still creating accounts just to convert a single file?`,
+    `One bookmark that quietly saves you every placement and exam week:`,
+  ];
+  const devHook = devHooks[(dayNumber - 1) % devHooks.length];
+  const whHook = whHooks[(dayNumber - 1) % whHooks.length];
+
   const linkedinDevengersPost = [
-    `Day ${dayNumber} • ${formattedDate}`,
+    devHook,
     ``,
-    `Most folks don't miss good roles because they're underprepared — they miss them because links get buried in group chats.`,
+    `Here are today's verified drops (${formattedDate}) — save this before deadlines close:`,
     ``,
-    `Everything inside the attached carousel (matching slide-by-slide with direct verified links):`,
+    `— Open Jobs & Internships`,
     ``,
-    `Open Jobs & Internships`,
-    jobLines || `Browse live roles: https://www.devengers.org/jobs`,
+    ...(jobs.length > 0
+      ? jobs.map(
+          (j) =>
+            `→ ${j.title} @ ${j.organizer}\n  ${j.location} · Closes ${shortDeadline(j.regDeadline)}\n  ${j.destinationUrl}`
+        )
+      : [`→ Browse live roles: https://www.devengers.org/jobs`]),
     ``,
-    `Hackathons & Events`,
-    eventLines || `Explore events: https://www.devengers.org/events`,
+    `— Hackathons & Events`,
     ``,
-    `Free utility pick from Webhurry: ${whTool.name}`,
-    `${whTool.description}`,
+    ...(events.length > 0
+      ? events.map(
+          (e) =>
+            `→ ${e.title}${e.prizeDescription ? ` (${e.prizeDescription})` : ""}\n  ${e.destinationUrl}`
+        )
+      : [`→ Explore events: https://www.devengers.org/events`]),
+    ``,
+    `— Free Tool Pick (Webhurry)`,
+    `${whTool.name} — ${whTool.description}`,
     `${whTool.url}`,
     ``,
-    `Worth checking on Devengers: ${devFeature.name}`,
-    `${devFeature.tagline}`,
-    `${devFeature.url}`,
+    `Which one are you applying to first? Drop it below so I know what to bring more of.`,
     ``,
-    `Bookmark this before deadlines creep up. Which one are you sending an application to tonight?`,
+    `#TechJobs #Internships #Hackathons #SoftwareEngineering #Devengers #Students #CareerGrowth`,
   ].join("\n");
 
   const linkedinWebhurryPost = [
-    `Day ${dayNumber} • ${formattedDate}`,
+    whHook,
     ``,
-    `Uploading resumes, marksheets, and ID scans to random ad-heavy websites for a 10-second task still feels wild.`,
-    ``,
-    `Today's carousel highlights ${whTool.name} (${whTool.category}) on Webhurry — built to run entirely inside your browser.`,
+    `Meet ${whTool.name} (${whTool.category}) on Webhurry.`,
     ``,
     `${whTool.description}`,
     ``,
-    `- No sign-up or email wall`,
-    `- Files stay on your device (zero uploads)`,
-    `- Works cleanly on mobile and desktop`,
+    `• 100% free — no hidden plan`,
+    `• Runs on your device (zero uploads)`,
+    `• No sign-up, no email wall`,
+    `• Works fast on mobile & desktop`,
     ``,
-    `Direct link: ${whTool.url}`,
+    `Try it here: ${whTool.url}`,
     `All 50+ tools: https://www.webhurry.com/tools`,
     ``,
-    `Save this for placement or exam form week — you'll thank yourself at 11:55 PM.`,
+    `Bookmark this before your next deadline at 11:55 PM. You'll thank yourself later.`,
+    ``,
+    `#Webhurry #FreeTools #PrivacyFirst #NoSignUp #Productivity #Students #Developers #TechHacks`,
   ].join("\n");
 
-  const whatsappDigest = [
-    `*Day ${dayNumber} • DEVENGERS DAILY DROPS*`,
-    `${formattedDate} · ${jobs.length} live roles · ${events.length} events (devengers.org)`,
+  const waJobsMessage = [
+    `*JOBS & INTERNSHIPS*`,
+    `_${formattedDate}_`,
     ``,
-    `*Jobs & Internships*`,
-    ...jobs.map(
-      (j) =>
-        `• *${j.title}* — ${j.organizer} (${j.location})\n  Closes: ${shortDeadline(j.regDeadline)} | ${j.destinationUrl}`
-    ),
-    ``,
-    `*Hackathons & Events*`,
-    ...events.map(
-      (e) =>
-        `• *${e.title}*${e.prizeDescription ? ` (${e.prizeDescription})` : ""}\n  ${e.destinationUrl}`
-    ),
-    ``,
-    `*On Devengers:* ${devFeature.name} — ${devFeature.url}`,
-    `*Free Tool (Webhurry):* ${whTool.name} — ${whTool.url}`,
-    ``,
-    `Forward this to a friend who's actively applying.`,
+    ...(jobs.length > 0
+      ? jobs.flatMap((j) => [
+          `*${j.title}*`,
+          `${j.organizer} · ${j.location}`,
+          `Deadline: ${shortDeadline(j.regDeadline)}`,
+          `${j.destinationUrl}`,
+          ``,
+        ])
+      : [`Fresh roles updating soon.`, ``]),
+    `For more opportunities, visit https://www.devengers.org`,
   ].join("\n");
+
+  const waEventsMessage = [
+    `*HACKATHONS & OPPORTUNITIES*`,
+    `_${formattedDate}_`,
+    ``,
+    ...(events.length > 0
+      ? events.flatMap((e) => [
+          `*${e.title}*`,
+          e.prizeDescription ? `Prize: ${e.prizeDescription}` : `Free registration`,
+          `Deadline: ${shortDeadline(e.regDeadline)}`,
+          `${e.destinationUrl}`,
+          ``,
+        ])
+      : [`New hackathons & quizzes updating soon.`, ``]),
+    `*Free Tool:* ${whTool.name}`,
+    `${whTool.url}`,
+    ``,
+    `For more opportunities, visit https://www.devengers.org`,
+  ].join("\n");
+
+  const whatsappDigest = `${waJobsMessage}\n\n===WHATSAPP_EVENTS===\n\n${waEventsMessage}`;
 
   const xPersonalPost = (() => {
     if (!topJob) {
@@ -472,7 +512,9 @@ STRICT RULES:
 - Write like a sharp, helpful Indian tech senior — direct, concrete, zero fluff, zero meta instructions in captions.
 - NEVER use any of these banned phrases: ${BANNED_AI_PHRASES.join(", ")}.
 - NEVER connect or reference personal LinkedIn for posting.
-- Include the exact tracker label "Day ${dayNum}" near the start of each post.
+- LINKEDIN POSTS (linkedinDevengersPost & linkedinWebhurryPost): Do NOT write "Day ${dayNum}" anywhere in LinkedIn posts! Start BOTH LinkedIn posts with a short, scroll-stopping, plot-twist hook line, leave generous blank lines (\\n\\n) between sections, and include strong hashtags.
+- WHATSAPP (whatsappDigest): Split into EXACTLY TWO clean, airy, short messages separated by the exact line "===WHATSAPP_EVENTS===". Message 1 = *JOBS & INTERNSHIPS* only. Message 2 = *HACKATHONS & OPPORTUNITIES* only. Put blank lines between items so it is easy to read on mobile. END BOTH messages with ONLY this link line: "For more opportunities, visit https://www.devengers.org".
+- X & Instagram captions may still use "Day ${dayNum}" near the start.
 - HARD RULES: NEVER promote expired opportunities, NEVER invent info, NEVER promote paid registration/course/entry fees (free opportunities only; paid stipends/salaries are great). Prioritize the most viral & helpful tech (and helpful non-tech) opportunities.
 - Include the EXACT links provided below. Never invent fake URLs.
 - Use @webhurry.com and @devengers.org handles consistently.
@@ -517,8 +559,13 @@ Return JSON with keys:
       ? aiOutput
       : buildDeterministicOutput({ dayNum, now, jobs, events, devFeature, whTool, trend });
 
+  const stripLeadingDay = (text: string) =>
+    text.replace(/^\s*Day\s+\d+[^\n]*\n+/i, "").trim();
+
   const output: PipelineAIOutput = {
     ...rawOutput,
+    linkedinDevengersPost: stripLeadingDay(rawOutput.linkedinDevengersPost),
+    linkedinWebhurryPost: stripLeadingDay(rawOutput.linkedinWebhurryPost),
     youtubeTitle: clampText(rawOutput.youtubeTitle || `Day ${dayNum}: Devengers Daily Drop`, 100),
   };
 

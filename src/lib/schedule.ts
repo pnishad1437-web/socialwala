@@ -154,6 +154,24 @@ export function buildXIntentUrl(
 export const WHATSAPP_CHANNEL_URL =
   "https://whatsapp.com/channel/0029Vb8m2ZzHAdNWqpVR9A25";
 
+export const WHATSAPP_SPLIT_MARKER = "===WHATSAPP_EVENTS===";
+
+export function splitWhatsAppDigest(content: string): {
+  jobsMessage: string;
+  eventsMessage: string | null;
+} {
+  const raw = (content || "").trim();
+  if (!raw.includes(WHATSAPP_SPLIT_MARKER)) {
+    return { jobsMessage: raw, eventsMessage: null };
+  }
+  const [jobsPart, ...rest] = raw.split(WHATSAPP_SPLIT_MARKER);
+  const eventsPart = rest.join("\n").trim();
+  return {
+    jobsMessage: (jobsPart || "").trim(),
+    eventsMessage: eventsPart || null,
+  };
+}
+
 export function buildWhatsAppShareUrl(_content: string): string {
   return (
     sanitizeExternalUrl(WHATSAPP_CHANNEL_URL) ||

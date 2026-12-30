@@ -20,6 +20,7 @@ import {
   XLogo,
   YouTubeLogo,
 } from "@/components/BrandLogos";
+import { splitWhatsAppDigest } from "@/lib/schedule";
 import type { ChannelId, ChannelPostItem, DailyBatch } from "@/lib/types";
 
 export interface DailyQuestBoardProps {
@@ -292,7 +293,50 @@ export default function DailyQuestBoard({
                   </p>
                 </div>
 
-                {isDone ? (
+                {quest.channel === "whatsapp_devengers" && item ? (() => {
+                  const { jobsMessage, eventsMessage } = splitWhatsAppDigest(item.content);
+                  return (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onCopyAndOpen(quest.channel, jobsMessage, item.links);
+                          setTappedIds((prev) => ({ ...prev, [`${item.id}:jobs`]: true }));
+                        }}
+                        className={`inline-flex min-h-[34px] w-full items-center justify-center gap-1 rounded-xl border-2 px-2 text-[10px] font-black transition ${
+                          tappedIds[`${item.id}:jobs`]
+                            ? "border-[#58CC02] bg-[#F0FBE6] text-[#3B8800]"
+                            : "border-[#1DA851] bg-[#25D366] text-white"
+                        }`}
+                      >
+                        {tappedIds[`${item.id}:jobs`] ? "✓ 1. Jobs Sent" : "1. Jobs & Interns →"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onCopyAndOpen(
+                            quest.channel,
+                            eventsMessage || jobsMessage,
+                            item.links
+                          );
+                          setTappedIds((prev) => ({ ...prev, [`${item.id}:events`]: true }));
+                          if (item.status !== "approved" && item.status !== "published") {
+                            onMarkDone(item.id);
+                          }
+                        }}
+                        className={`inline-flex min-h-[34px] w-full items-center justify-center gap-1 rounded-xl border-2 px-2 text-[10px] font-black transition ${
+                          tappedIds[`${item.id}:events`] || isDone
+                            ? "border-[#58CC02] bg-[#F0FBE6] text-[#3B8800]"
+                            : "border-[#141517] bg-[#141517] text-[#D9F05A]"
+                        }`}
+                      >
+                        {tappedIds[`${item.id}:events`] || isDone
+                          ? "✓ 2. Hackathons"
+                          : "2. Hackathons →"}
+                      </button>
+                    </div>
+                  );
+                })() : isDone ? (
                   <button
                     type="button"
                     disabled={disabled}
