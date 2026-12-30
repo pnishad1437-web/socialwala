@@ -196,7 +196,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Upload Socialwala MP4 to YouTube Shorts")
     parser.add_argument("--video", required=True, help="Path to rendered MP4 file")
     parser.add_argument("--scenes", default="out/scenes.json", help="Path to scenes JSON")
-    parser.add_argument("--privacy", default="", help="unlisted, public, or private")
+    parser.add_argument("--privacy", default="", help="public, unlisted, or private")
     args = parser.parse_args()
 
     client_id = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
@@ -207,9 +207,9 @@ def main() -> int:
         print("YouTube upload skipped: YOUTUBE_CLIENT_ID / SECRET / REFRESH_TOKEN not all set.")
         return 0
 
-    privacy = (args.privacy or os.environ.get("YOUTUBE_PRIVACY_STATUS", "unlisted")).strip().lower()
+    privacy = (args.privacy or os.environ.get("YOUTUBE_PRIVACY_STATUS", "public")).strip().lower()
     if privacy not in VALID_PRIVACY:
-        privacy = "unlisted"
+        privacy = "public"
 
     video_path = Path(args.video)
     if not video_path.is_file():

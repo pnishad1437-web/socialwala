@@ -19,6 +19,7 @@ const PUBLIC_PATHS = new Set([
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/apple-touch-icon.png",
+  "/api/poster",
   "/sw.js",
 ]);
 

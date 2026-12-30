@@ -41,6 +41,49 @@ function makeLog(
   };
 }
 
+function buildPosterUrl(batch: DailyBatch, channel: PublishableChannelId): string | undefined {
+  if (channel !== "instagram_devengers" && channel !== "instagram_webhurry") {
+    return undefined;
+  }
+  const baseRaw = process.env.SOCIALWALA_URL?.trim() || "https://socialwala.vercel.app";
+  const base = baseRaw.replace(/\/+$/, "");
+  const dayMatch = batch.items.find((i) => /\bDay\s+(\d+)\b/i.test(i.content))?.content.match(/\bDay\s+(\d+)\b/i);
+  const day = dayMatch ? dayMatch[1] : "1";
+
+  const params = new URLSearchParams();
+  params.set("day", day);
+
+  if (channel === "instagram_webhurry") {
+    params.set("brand", "webhurry");
+    params.set("tag", "FREE ON-DEVICE TOOL");
+    params.set("title", batch.selectedWebhurryTool?.name || "Free Webhurry Tool");
+    params.set(
+      "sub",
+      batch.selectedWebhurryTool?.description ||
+        "Runs privately in your browser — zero uploads, zero sign-up."
+    );
+  } else {
+    params.set("brand", "devengers");
+    params.set("tag", "VERIFIED TECH DROPS");
+    const count = batch.selectedJobs.length + batch.selectedEvents.length;
+    params.set(
+      "title",
+      count > 0
+        ? `${count} Free Jobs & Events Open Now`
+        : "Top Free Tech Opportunities"
+    );
+    const first = batch.selectedJobs[0]?.title || batch.selectedEvents[0]?.title;
+    params.set(
+      "sub",
+      first
+        ? `Includes ${first} + direct apply links on devengers.org`
+        : "Fresh jobs, internships & hackathons with direct apply links."
+    );
+  }
+
+  return `${base}/api/poster?${params.toString()}`;
+}
+
 export async function runBossSurveillance(batch: DailyBatch): Promise<{
   mode: "autopilot" | "approve_only" | "kill_switch";
   published: number;
@@ -173,9 +216,11 @@ export async function runBossSurveillance(batch: DailyBatch): Promise<{
     checks.push(hasDayTag ? "day_tracker:PASS" : "day_tracker:WARN");
 
     const idempotencyKey = `boss-${batch.date}-${item.channel}`;
+    const mediaUrl = buildPosterUrl(batch, item.channel);
     const result = await publishToChannel({
       channel: item.channel,
       content: item.content,
+      mediaUrl,
       idempotencyKey,
       batchId: batch.id,
       itemId: item.id,

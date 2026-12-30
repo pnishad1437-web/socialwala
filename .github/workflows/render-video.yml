@@ -22,13 +22,13 @@ on:
           - "en-IN-NeerjaExpressiveNeural"
           - "en-IN-PrabhatNeural"
       youtube_privacy:
-        description: "YouTube Short privacy status (unlisted recommended first)"
+        description: "YouTube Short privacy status"
         required: false
         type: choice
-        default: "unlisted"
+        default: "public"
         options:
-          - "unlisted"
           - "public"
+          - "unlisted"
           - "private"
 
 jobs:
@@ -110,7 +110,7 @@ jobs:
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           YOUTUBE_PRIVACY: ${{ inputs.youtube_privacy }}
         run: |
-          PRIVACY="${YOUTUBE_PRIVACY:-unlisted}"
+          PRIVACY="${YOUTUBE_PRIVACY:-public}"
           python3 scripts/upload_youtube.py \
             --video out/socialwala-short.mp4 \
             --scenes out/scenes.json \

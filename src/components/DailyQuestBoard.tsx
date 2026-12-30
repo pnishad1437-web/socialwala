@@ -111,7 +111,7 @@ const AUTO_CARDS: AutoCardDef[] = [
     handle: "@officialwebhurry",
     platform: "instagram",
     slots: [
-      { label: "Carousel", hourIst: 13, minuteIst: 0, timeLabel: "1:00 PM" },
+      { label: "Poster", hourIst: 13, minuteIst: 0, timeLabel: "1:00 PM" },
     ],
   },
   {
