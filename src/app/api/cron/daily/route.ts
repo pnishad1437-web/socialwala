@@ -218,7 +218,17 @@ export async function POST(req: NextRequest) {
     videoStatus,
     bossMode: bossReport?.mode || "approve_only",
     bossSummary: bossReport
-      ? { published: bossReport.published, blocked: bossReport.blocked, skipped: bossReport.skipped }
+      ? {
+          published: bossReport.published,
+          blocked: bossReport.blocked,
+          skipped: bossReport.skipped,
+          decisions: bossReport.entries.map((e) => ({
+            channel: e.channel,
+            decision: e.decision,
+            checks: e.checks,
+            reason: e.reason,
+          })),
+        }
       : null,
   });
 }
