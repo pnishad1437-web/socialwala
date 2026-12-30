@@ -1032,6 +1032,40 @@ export default function DashboardClient() {
                         </div>
                       )}
 
+                      {/* Webhurry Static Poster Preview (LinkedIn & Instagram) */}
+                      {(item.channel === "linkedin_webhurry" ||
+                        item.channel === "instagram_webhurry") &&
+                        activeBatch.selectedWebhurryTool && (() => {
+                          const posterUrl = `/api/poster?${new URLSearchParams({
+                            brand: "webhurry",
+                            day: String(getDayNumber(activeBatch.date)),
+                            tag: "FREE ON-DEVICE TOOL",
+                            title: activeBatch.selectedWebhurryTool.name,
+                            sub: activeBatch.selectedWebhurryTool.description,
+                          }).toString()}`;
+                          return (
+                            <div className="space-y-2 rounded-2xl border border-black/5 bg-[#F5F6F4] p-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-[11px] font-semibold text-neutral-700">
+                                  Static Poster (1080×1350 PNG · No Carousel)
+                                </p>
+                                <a
+                                  href={posterUrl}
+                                  download={`webhurry-poster-${activeBatch.date}.png`}
+                                  className="inline-flex min-h-[34px] items-center rounded-xl bg-[#141517] px-3 py-1 text-[11px] font-bold text-[#D9F05A] hover:bg-[#23252a] transition shrink-0"
+                                >
+                                  Download PNG
+                                </a>
+                              </div>
+                              <img
+                                src={posterUrl}
+                                alt={`${activeBatch.selectedWebhurryTool.name} static poster`}
+                                className="mx-auto max-h-[340px] w-auto rounded-xl border border-black/10 shadow-sm"
+                              />
+                            </div>
+                          );
+                        })()}
+
                       {/* Video Script Preview */}
                       {item.videoScript && (
                         <div className="rounded-2xl border border-black/5 bg-[#F5F6F4] p-3 space-y-2">
