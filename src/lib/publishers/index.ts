@@ -448,7 +448,19 @@ async function publishInstagram(params: {
   });
 
   if (!publishRes.ok) {
-    return { ok: false, error: `Instagram publish error (HTTP ${publishRes.status})` };
+    let detail = "";
+    try {
+      const errBody = (await publishRes.json()) as {
+        error?: { message?: string; code?: number; error_subcode?: number };
+      };
+      const code = errBody.error?.code;
+      const subcode = errBody.error?.error_subcode;
+      const msg = (errBody.error?.message || "").slice(0, 180);
+      detail = msg ? ` — ${msg}${code ? ` (code ${code}${subcode ? `/${subcode}` : ""})` : ""}` : "";
+    } catch {
+      detail = "";
+    }
+    return { ok: false, error: `Instagram publish error (HTTP ${publishRes.status})${detail}` };
   }
 
   const publishData = (await publishRes.json()) as { id?: string };

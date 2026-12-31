@@ -555,6 +555,51 @@ export default function CarouselStudio({
         </div>
       </div>
 
+      {/* Webhurry Static Poster View (No Carousel — Download PNG for LinkedIn) */}
+      {brand === "webhurry" && batch.selectedWebhurryTool && (() => {
+        const dayOneMs = Date.parse("2026-12-29T00:00:00Z");
+        const curMs = Date.parse(`${batch.date}T00:00:00Z`);
+        const dayNum = Number.isFinite(curMs)
+          ? Math.max(1, Math.round((curMs - dayOneMs) / 86_400_000) + 1)
+          : 1;
+        const posterUrl = `/api/poster?${new URLSearchParams({
+          brand: "webhurry",
+          day: String(dayNum),
+          tag: "FREE ON-DEVICE TOOL",
+          title: batch.selectedWebhurryTool.name,
+          sub: batch.selectedWebhurryTool.description,
+        }).toString()}`;
+        return (
+          <div className="rounded-3xl border border-black/5 bg-white p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[#141517]">
+                  Webhurry Static Poster (No Carousel)
+                </h3>
+                <p className="text-xs text-neutral-500">
+                  Used on both Webhurry Instagram (auto-posted) and LinkedIn Page (1080×1350 PNG).
+                </p>
+              </div>
+              <a
+                href={posterUrl}
+                download={`webhurry-poster-${batch.date}.png`}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-2xl bg-[#141517] px-5 py-2.5 text-xs font-bold text-[#D9F05A] hover:bg-[#23252a] transition shrink-0"
+              >
+                <Download className="h-4 w-4" />
+                Download Poster (PNG)
+              </a>
+            </div>
+            <div className="flex justify-center rounded-2xl bg-[#F5F6F4] p-4">
+              <img
+                src={posterUrl}
+                alt={`${batch.selectedWebhurryTool.name} static poster`}
+                className="max-h-[520px] w-auto rounded-2xl border border-black/10 shadow-md"
+              />
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Daily Mix & Match Canva-Style Engine Bar */}
       <div className="rounded-2xl border border-[#1f2a40] bg-[#111827] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">

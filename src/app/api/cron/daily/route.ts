@@ -2,10 +2,11 @@ import { createHash, timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { runDailyAgentPipeline, getLiveSources } from "@/lib/agents/boss";
 import { runBossSurveillance } from "@/lib/boss/supervisor";
-import { readVideoQueue, saveBatch, saveVideoQueue } from "@/lib/store";
+import { readBatches, readVideoQueue, saveBatch, saveVideoQueue } from "@/lib/store";
 import type { DevengersOpportunity } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MIN_SECRET_LENGTH = 16;
 const DEFAULT_REPO = "pnishad1437-web/socialwala";
@@ -200,6 +201,33 @@ export async function POST(req: NextRequest) {
 
   if (!safeBearerMatch(req.headers.get("authorization"), secret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const todayIst = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  const existingBatches = await readBatches();
+  const existingToday = existingBatches.find((b) => b.date === todayIst);
+
+  if (existingToday) {
+    // Do NOT regenerate a second batch or burn extra seenOpportunities on the evening run.
+    const videoStatus = await maybeTriggerDailyVideo(existingToday.date).catch(
+      () => "failed" as const
+    );
+    return NextResponse.json({
+      batchId: existingToday.id,
+      date: existingToday.date,
+      engine: existingToday.engine,
+      itemCount: existingToday.items.length,
+      videoStatus,
+      reusedExistingBatch: true,
+      bossMode: "skipped_already_ran_today",
+      bossSummary: null,
+    });
   }
 
   const batch = await runDailyAgentPipeline(0);
