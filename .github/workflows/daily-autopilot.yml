@@ -2,11 +2,9 @@ name: Daily Autopilot (Approve Notification Mode)
 
 on:
   schedule:
-    # 18:29 UTC = 11:59 PM IST — Nightly fresh start (prepares tomorrow's clean batch & auto-prunes old data)
-    - cron: "29 18 * * *"
-    # 02:30 UTC = 8:00 AM IST — Morning refresh ready before 8:30–9:30 AM IST LinkedIn & 9:00 AM IST WhatsApp peaks
+    # 02:30 UTC = 8:00 AM IST — Morning batch + Devengers IG Carousel + Webhurry IG Static Poster
     - cron: "30 2 * * *"
-    # 12:00 UTC = 5:30 PM IST — Triggers evening YouTube Short auto-render/upload ~1–2 hrs before the 6:30–9:30 PM IST peak
+    # 12:00 UTC = 5:30 PM IST — Evening YouTube Short auto-render/upload (~1.5h before peak)
     - cron: "0 12 * * *"
   workflow_dispatch:
 
