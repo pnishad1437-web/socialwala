@@ -452,6 +452,77 @@ export default function CarouselStudio({
     }
   };
 
+  if (brand === "webhurry" && batch.selectedWebhurryTool) {
+    const dayOneMs = Date.parse("2026-12-29T00:00:00Z");
+    const curMs = Date.parse(`${batch.date}T00:00:00Z`);
+    const dayNum = Number.isFinite(curMs)
+      ? Math.max(1, Math.round((curMs - dayOneMs) / 86_400_000) + 1)
+      : 1;
+    const posterUrl = `/api/poster?${new URLSearchParams({
+      brand: "webhurry",
+      day: String(dayNum),
+      tag: "FREE ON-DEVICE TOOL",
+      title: batch.selectedWebhurryTool.name,
+      sub: batch.selectedWebhurryTool.description,
+    }).toString()}`;
+
+    return (
+      <div className="space-y-4">
+        {/* Brand Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1f2a40] bg-[#111827] p-4">
+          <div className="flex rounded-xl border border-[#2a3856] bg-[#0b0f19] p-1">
+            {(["devengers", "webhurry"] as Brand[]).map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setBrand(b)}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition ${
+                  brand === b
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+          <span className="rounded-full bg-[#D9F05A] px-3 py-1 text-[11px] font-bold text-[#141517]">
+            Static Poster · No Carousel
+          </span>
+        </div>
+
+        {/* Webhurry Static Poster Card */}
+        <div className="rounded-3xl border border-black/5 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-[#141517]">
+                {batch.selectedWebhurryTool.name} — Static Poster
+              </h3>
+              <p className="text-xs text-neutral-500">
+                1080×1350 PNG · Used on both Webhurry Instagram (auto-posted) and LinkedIn Page.
+              </p>
+            </div>
+            <a
+              href={posterUrl}
+              download={`webhurry-poster-${batch.date}.png`}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-2xl bg-[#141517] px-5 py-2.5 text-xs font-bold text-[#D9F05A] hover:bg-[#23252a] transition shrink-0"
+            >
+              <Download className="h-4 w-4" />
+              Download Poster (PNG)
+            </a>
+          </div>
+          <div className="flex justify-center rounded-2xl bg-[#F5F6F4] p-4">
+            <img
+              src={posterUrl}
+              alt={`${batch.selectedWebhurryTool.name} static poster`}
+              className="max-h-[540px] w-auto rounded-2xl border border-black/10 shadow-md"
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!targetItem || draftSlides.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-[#2a3856] bg-[#111827]/70 p-8 text-center">
